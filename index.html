@@ -147,10 +147,10 @@ function delQuiz(id) {
 
 // ===================== TRANG CHỦ & TRANG MÔN =====================
 function viewHome() {
-  const ex = DB.quizzes.filter((q) => q.exam).sort((a, b) => a.exam.localeCompare(b.exam));
+  const ex = [...DB.quizzes, ...(DB.combos || [])].filter((q) => q.exam).sort((a, b) => a.exam.localeCompare(b.exam));
   app(header("Hệ Thống Ôn Tập Trắc Nghiệm", "Chọn môn học để bắt đầu") + `<main class="max-w-6xl w-full mx-auto px-4 py-6 flex-1">
   <section class="mb-8"><h2 class="text-lg font-bold mb-3">🔔 Bài kiểm tra</h2>
-  ${ex.length ? `<div class="space-y-3">${ex.map((q) => quizRow(q, true)).join("")}</div>` : `<div class="card p-6 text-center text-sm text-slate-500">Hiện chưa có bài kiểm tra nào.</div>`}</section>
+  ${ex.length ? `<div class="space-y-3">${ex.map((q) => (q.ids ? comboRow(q, true) : quizRow(q, true))).join("")}</div>` : `<div class="card p-6 text-center text-sm text-slate-500">Hiện chưa có bài kiểm tra nào.</div>`}</section>
   <h2 class="text-lg font-bold mb-3">📚 Các môn học</h2>
   <div class="grid grid-cols-2 md:grid-cols-3 gap-4">${subs().map((s) => `<div onclick="location.hash='#/s/${s.id}'" class="relative cursor-pointer rounded-2xl p-6 text-white ts shadow hover:shadow-lg hover:-translate-y-0.5 transition" style="${sbg(s)}">
   ${isOwner() ? `<button onclick="event.stopPropagation();editSubj('${s.id}')" class="absolute top-2 right-2 bg-black/30 hover:bg-black/50 text-xs px-2 py-1 rounded-lg cursor-pointer">✏️ Sửa</button>` : ""}
@@ -172,9 +172,7 @@ function viewSubject(id) {
     return `<section class="mb-6"><div class="flex items-center justify-between mb-2"><h3 class="font-bold text-slate-700">📁 ${esc(name)} <span class="text-xs font-medium text-slate-400">(${l.length})</span></h3>
     ${f && isOwner() ? `<button class="text-xs text-rose-600 hover:underline cursor-pointer" onclick="delFolder('${f.id}')">Xoá nhánh</button>` : ""}</div>
     <div class="space-y-3">${l.map((q) => quizRow(q, false, true)).join("") || `<div class="text-sm text-slate-400 px-1">Nhánh này chưa có bài.</div>`}</div></section>`; };
-  const combos = cb.length ? `<section class="mb-6"><h3 class="font-bold text-slate-700 mb-2">🔗 Cụm bài làm chung</h3><div class="space-y-3">${cb.map((c) => { const ok = c.ids.map((i) => DB.quizzes.find((q) => q.id === i)).filter(Boolean);
-    return `<div class="card p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 border-violet-300"><div class="min-w-0"><div class="font-semibold">${esc(c.title)}</div><div class="text-xs text-slate-500 mt-0.5">${ok.length} bài • ${ok.reduce((a, q) => a + q.questions.length, 0)} câu — ${ok.map((q) => esc(q.title)).join(" + ")}</div></div>
-    <div class="flex gap-2 shrink-0"><a href="#/c/${c.id}" class="btn b-pri">▶ Làm chung</a>${isOwner() ? `<button class="btn b-sec text-rose-600" onclick="delCombo('${c.id}')">🗑 Xoá cụm</button>` : ""}</div></div>`; }).join("")}</div></section>` : "";
+  const combos = cb.length ? `<section class="mb-6"><h3 class="font-bold text-slate-700 mb-2">🔗 Cụm bài làm chung</h3><div class="space-y-3">${cb.map((c) => comboRow(c)).join("")}</div></section>` : "";
   app(header(`${esc(s.e)} ${esc(s.n)}`, "Danh sách bài tập", "#/") + `<main class="max-w-6xl w-full mx-auto px-4 py-6 flex-1">
   <div class="flex flex-wrap gap-2 items-center justify-between mb-4"><div class="text-sm text-slate-500">${qs.length} bài • ${fs.length} nhánh</div>
   ${isOwner() ? `<div class="flex flex-wrap gap-2"><input id="nf" class="inp !w-48" placeholder="Tên nhánh mới..."><button class="btn b-sec" onclick="addFolder('${id}')">＋ Thêm nhánh</button><a href="#/e/new/${id}" class="btn b-pri">＋ Bài mới</a></div>` : `<a href="#/e/new/${id}" class="btn b-pri">＋ Bài mới</a>`}</div>
@@ -183,12 +181,28 @@ function viewSubject(id) {
   ${!qs.length && !fs.length ? `<div class="card p-10 text-center text-slate-500">Môn này chưa có bài tập nào.</div>` : ""}</main>`);
   selbar();
 }
+function comboRow(c, showSubj) {
+  const ok = c.ids.map((i) => DB.quizzes.find((q) => q.id === i)).filter(Boolean), s = sj(c.subject);
+  return `<div class="card p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 ${c.exam && dd(c.exam) >= 0 && dd(c.exam) <= 3 ? "border-amber-400 ring-1 ring-amber-300" : "border-violet-300"}"><div class="min-w-0">
+  <div class="flex flex-wrap items-center gap-2 mb-1"><span class="bg-violet-100 text-violet-700 text-xs font-bold px-2.5 py-1 rounded-lg">🔗 Cụm bài</span>${showSubj ? `<span style="${sbg(s)}" class="text-white text-xs font-bold px-2.5 py-1 rounded-lg">${esc(s.e)} ${esc(s.n)}</span>` : ""}${c.exam ? examBadge(c.exam) : ""}</div>
+  <div class="font-semibold">${esc(c.title)}</div><div class="text-xs text-slate-500 mt-0.5">${ok.length} bài • ${ok.reduce((a, q) => a + q.questions.length, 0)} câu — ${ok.map((q) => esc(q.title)).join(" + ")}</div></div>
+  <div class="flex flex-wrap gap-2 shrink-0"><a href="#/c/${c.id}" class="btn b-pri">▶ Làm chung</a>${isOwner() ? `<button class="btn b-sec" onclick="examCombo('${c.id}')">📝 ${c.exam ? "Sửa" : "Gán"} Kiểm tra</button><button class="btn b-sec text-rose-600" onclick="delCombo('${c.id}')">🗑 Xoá cụm</button>` : ""}</div></div>`;
+}
+function examCombo(id) {
+  const c = DB.combos.find((x) => x.id === id);
+  modal(`<h3 class="text-lg font-bold">📝 Mác “Kiểm tra” cho cụm</h3><p class="text-xs text-slate-500 mt-1">${esc(c.title)}</p><input id="cx" type="date" class="inp mt-3" value="${c.exam || new Date().toISOString().slice(0, 10)}">
+  <div class="flex justify-between gap-2 mt-5">${c.exam ? `<button class="btn b-sec text-rose-600" onclick="setComboExam('${id}',null)">Bỏ mác</button>` : "<span></span>"}<div class="flex gap-2"><button class="btn b-sec" onclick="closeM()">Hủy</button><button class="btn b-pri" onclick="setComboExam('${id}',$('#cx').value)">Lưu</button></div></div>`);
+}
+async function setComboExam(id, d) {
+  if (d !== null && !d) return toast("Hãy chọn ngày kiểm tra!"); closeM();
+  if (await run(() => commit((db) => { const c = (db.combos || []).find((x) => x.id === id); if (c) c.exam = d; }, "Cập nhật mác Kiểm tra cho cụm"), d ? "Đã gán mác Kiểm tra" : "Đã bỏ mác")) route();
+}
 function saveCombo() {
-  modal(`<h3 class="text-lg font-bold">🔗 Lưu thành cụm</h3><p class="text-xs text-slate-500 mt-1">${SEL.size} bài đã chọn sẽ được gộp để làm chung.</p><input id="cn" class="inp mt-3" placeholder="Tên cụm, VD: Ôn tập Chương 4"><div class="flex justify-end gap-3 mt-5"><button class="btn b-sec" onclick="closeM()">Hủy</button><button class="btn b-pri" onclick="doCombo()">Lưu cụm</button></div>`);
+  modal(`<h3 class="text-lg font-bold">🔗 Lưu thành cụm</h3><p class="text-xs text-slate-500 mt-1">${SEL.size} bài đã chọn sẽ được gộp để làm chung.</p><input id="cn" class="inp mt-3" placeholder="Tên cụm, VD: Ôn tập Chương 4"><label class="flex items-center gap-2 mt-3 text-sm"><input id="cxo" type="checkbox" class="w-4 h-4" onchange="$('#cxd').disabled=!this.checked">Gán mác “Kiểm tra”, ngày:</label><input id="cxd" type="date" disabled class="inp mt-2" value="${new Date().toISOString().slice(0, 10)}"><div class="flex justify-end gap-3 mt-5"><button class="btn b-sec" onclick="closeM()">Hủy</button><button class="btn b-pri" onclick="doCombo()">Lưu cụm</button></div>`);
 }
 async function doCombo() {
   const n = $("#cn").value.trim(); if (!n) return toast("Hãy nhập tên cụm!");
-  const c = { id: uid(), subject: CS, title: n, ids: selIds() }; closeM();
+  const c = { id: uid(), subject: CS, title: n, ids: selIds(), exam: $("#cxo").checked ? $("#cxd").value || null : null }; closeM();
   if (await run(() => commit((d) => (d.combos = d.combos || []).push(c), "Thêm cụm: " + n), "Đã lưu cụm")) route();
 }
 function delCombo(id) {
