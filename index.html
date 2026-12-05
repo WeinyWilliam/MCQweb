@@ -21,7 +21,7 @@ body{font-family:Inter,sans-serif;background:#f8fafc;color:#0f172a}
 .b-sec{background:#f1f5f9;color:#334155}.b-sec:hover{background:#e2e8f0}
 .b-red{background:#e11d48;color:#fff}.b-red:hover{background:#be123c}
 .card{background:#fff;border:1px solid #e2e8f0;border-radius:1rem;box-shadow:0 1px 2px #0000000d}
-</style>
+.ts{text-shadow:0 1px 3px #0009}</style>
 </head>
 <body class="min-h-screen flex flex-col"><div id="app" class="flex flex-col flex-1"></div>
 <div id="modal" class="fixed inset-0 bg-slate-900/50 z-50 hidden items-center justify-center p-4"></div>
@@ -32,15 +32,14 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const fmt = (t) => String(t ?? "").replace(/\n/g, "<br>");
 const uid = () => Math.random().toString(36).slice(2, 10);
-const SUBJ = [
-  { id: "toan", n: "Toán", e: "📐", c: "from-blue-500 to-indigo-600" },
-  { id: "li", n: "Lí", e: "⚡", c: "from-amber-500 to-orange-600" },
-  { id: "hoa", n: "Hoá", e: "🧪", c: "from-emerald-500 to-teal-600" },
-  { id: "sinh", n: "Sinh", e: "🧬", c: "from-lime-500 to-green-600" },
-  { id: "tin", n: "Tin", e: "💻", c: "from-cyan-500 to-sky-600" },
-  { id: "su", n: "Sử", e: "📜", c: "from-rose-500 to-red-600" },
+const DEF = [
+  { id: "toan", n: "Toán", e: "📐", c1: "#3b82f6", c2: "#4f46e5" }, { id: "li", n: "Lí", e: "⚡", c1: "#f59e0b", c2: "#ea580c" },
+  { id: "hoa", n: "Hoá", e: "🧪", c1: "#10b981", c2: "#0d9488" }, { id: "sinh", n: "Sinh", e: "🧬", c1: "#84cc16", c2: "#16a34a" },
+  { id: "tin", n: "Tin", e: "💻", c1: "#06b6d4", c2: "#0284c7" }, { id: "su", n: "Sử", e: "📜", c1: "#f43f5e", c2: "#dc2626" },
 ];
-const sj = (id) => SUBJ.find((s) => s.id === id) || SUBJ[0];
+const subs = () => (DB.subjects && DB.subjects.length ? DB.subjects : DEF);
+const sj = (id) => subs().find((s) => s.id === id) || subs()[0] || DEF[0];
+const sbg = (s) => s.bg ? `background:linear-gradient(135deg,${s.c1}cc,${s.c2}cc),url(${s.bg}) center/cover` : `background:linear-gradient(135deg,${s.c1},${s.c2})`;
 const TYPES = { mcq: "4 phương án", tf: "Đúng / Sai", short: "Trả lời ngắn" };
 const app = (h) => { $("#app").innerHTML = h; math($("#app")); };
 const math = (el) => window.renderMathInElement && renderMathInElement(el || document.body, {
@@ -50,7 +49,7 @@ const math = (el) => window.renderMathInElement && renderMathInElement(el || doc
 window.addEventListener("load", () => setTimeout(() => math(), 400));
 let tt;
 function toast(m) { const t = $("#toast"); t.textContent = m; t.classList.remove("hidden"); clearTimeout(tt); tt = setTimeout(() => t.classList.add("hidden"), 3000); }
-function modal(h) { const m = $("#modal"); m.innerHTML = `<div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl fade-in">${h}</div>`; m.classList.remove("hidden"); m.classList.add("flex"); }
+function modal(h) { const m = $("#modal"); m.innerHTML = `<div class="bg-white rounded-2xl max-w-md w-full max-h-[90vh] overflow-y-auto p-6 shadow-xl fade-in">${h}</div>`; m.classList.remove("hidden"); m.classList.add("flex"); }
 function closeM() { const m = $("#modal"); m.classList.add("hidden"); m.classList.remove("flex"); }
 let askFn;
 function ask(title, msg, ok, fn) {
@@ -90,7 +89,7 @@ async function saveCfg() {
 }
 
 // ===================== DỮ LIỆU (data/db.json trên GitHub) =====================
-let DB = { folders: [], quizzes: [] };
+let DB = { folders: [], quizzes: [], combos: [] };
 const API = () => `https://api.github.com/repos/${cfg.repo}/contents/data/db.json`;
 const HD = () => ({ Authorization: "Bearer " + cfg.token, Accept: "application/vnd.github+json" });
 const b64d = (c) => decodeURIComponent(escape(atob(c.replace(/\n/g, ""))));
@@ -105,7 +104,7 @@ async function ghGet() {
 async function load() {
   if (isOwner()) { const r = await ghGet(); DB = r ? r.data : { folders: [], quizzes: [] }; }
   else { const x = await fetch("data/db.json?t=" + Date.now()); if (x.ok) DB = await x.json(); }
-  DB.folders = DB.folders || []; DB.quizzes = DB.quizzes || [];
+  DB.folders = DB.folders || []; DB.quizzes = DB.quizzes || []; DB.combos = DB.combos || [];
 }
 // Lấy bản mới nhất → áp dụng thay đổi → đẩy lên GitHub
 async function commit(mut, msg) {
@@ -131,18 +130,18 @@ function header(title, sub, back, extra = "") {
 }
 const nf = () => app(header("Không tìm thấy", "Lỗi", "#/") + `<main class="p-8 text-center text-slate-500">Nội dung này không tồn tại hoặc đã bị xoá.</main>`);
 const prog = (q) => { try { return Object.keys(JSON.parse(localStorage.getItem("qz_prog_" + q.id) || "{}")).length; } catch (e) { return 0; } };
-function quizRow(q, showSubj) {
+function quizRow(q, showSubj, sel) {
   const s = sj(q.subject), p = prog(q);
   return `<div class="card p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 ${q.exam && dd(q.exam) >= 0 && dd(q.exam) <= 3 ? "border-amber-400 ring-1 ring-amber-300" : ""}">
-  <div class="min-w-0"><div class="flex flex-wrap items-center gap-2 mb-1">${showSubj ? `<span class="bg-gradient-to-r ${s.c} text-white text-xs font-bold px-2.5 py-1 rounded-lg">${s.e} ${s.n}</span>` : ""}${q.exam ? examBadge(q.exam) : ""}</div>
-  <div class="font-semibold text-slate-800">${esc(q.title)}</div><div class="text-xs text-slate-500 mt-0.5">${q.questions.length} câu • Đã làm ${p}/${q.questions.length}</div></div>
+  <div class="flex items-start gap-3 min-w-0">${sel ? `<input type="checkbox" class="w-5 h-5 mt-1 shrink-0 cursor-pointer" ${SEL.has(q.id) ? "checked" : ""} onchange="toggleSel('${q.id}',this.checked)">` : ""}<div class="min-w-0"><div class="flex flex-wrap items-center gap-2 mb-1">${showSubj ? `<span style="${sbg(s)}" class="text-white text-xs font-bold px-2.5 py-1 rounded-lg">${s.e} ${s.n}</span>` : ""}${q.exam ? examBadge(q.exam) : ""}</div>
+  <div class="font-semibold text-slate-800">${esc(q.title)}</div><div class="text-xs text-slate-500 mt-0.5">${q.questions.length} câu • Đã làm ${p}/${q.questions.length}</div></div></div>
   <div class="flex flex-wrap gap-2 shrink-0"><a href="#/q/${q.id}" class="btn b-pri">▶ Làm bài</a><a href="#/e/${q.id}" class="btn b-sec">✏️ Chỉnh sửa</a>
   ${isOwner() ? `<button class="btn b-sec text-rose-600" onclick="delQuiz('${q.id}')">🗑 Xoá</button>` : ""}</div></div>`;
 }
 function delQuiz(id) {
   const q = DB.quizzes.find((x) => x.id === id);
   ask("Xoá bài đã đăng?", `Bài “${esc(q.title)}” sẽ bị xoá vĩnh viễn khỏi trang web. Không thể hoàn tác.`, "Xoá bài", async () => {
-    if (await run(() => commit((d) => { d.quizzes = d.quizzes.filter((x) => x.id !== id); }, "Xoá bài: " + q.title), "Đã xoá bài")) route();
+    if (await run(() => commit((d) => { d.quizzes = d.quizzes.filter((x) => x.id !== id); d.combos = (d.combos || []).map((c) => ({ ...c, ids: c.ids.filter((i) => i !== id) })); }, "Xoá bài: " + q.title), "Đã xoá bài")) route();
   });
 }
 
@@ -153,21 +152,49 @@ function viewHome() {
   <section class="mb-8"><h2 class="text-lg font-bold mb-3">🔔 Bài kiểm tra</h2>
   ${ex.length ? `<div class="space-y-3">${ex.map((q) => quizRow(q, true)).join("")}</div>` : `<div class="card p-6 text-center text-sm text-slate-500">Hiện chưa có bài kiểm tra nào.</div>`}</section>
   <h2 class="text-lg font-bold mb-3">📚 Các môn học</h2>
-  <div class="grid grid-cols-2 md:grid-cols-3 gap-4">${SUBJ.map((s) => `<a href="#/s/${s.id}" class="rounded-2xl p-6 text-white bg-gradient-to-br ${s.c} shadow hover:shadow-lg hover:-translate-y-0.5 transition">
-  <div class="text-4xl">${s.e}</div><div class="text-xl font-bold mt-2">${s.n}</div><div class="text-sm opacity-90">${DB.quizzes.filter((q) => q.subject === s.id).length} bài tập</div></a>`).join("")}</div></main>`);
+  <div class="grid grid-cols-2 md:grid-cols-3 gap-4">${subs().map((s) => `<div onclick="location.hash='#/s/${s.id}'" class="relative cursor-pointer rounded-2xl p-6 text-white ts shadow hover:shadow-lg hover:-translate-y-0.5 transition" style="${sbg(s)}">
+  ${isOwner() ? `<button onclick="event.stopPropagation();editSubj('${s.id}')" class="absolute top-2 right-2 bg-black/30 hover:bg-black/50 text-xs px-2 py-1 rounded-lg cursor-pointer">✏️ Sửa</button>` : ""}
+  <div class="text-4xl">${esc(s.e)}</div><div class="text-xl font-bold mt-2">${esc(s.n)}</div><div class="text-sm opacity-90">${DB.quizzes.filter((q) => q.subject === s.id).length} bài tập</div></div>`).join("")}
+  ${isOwner() ? `<div onclick="editSubj('')" class="rounded-2xl p-6 border-2 border-dashed border-slate-300 text-slate-500 hover:border-indigo-400 hover:text-indigo-600 cursor-pointer flex flex-col items-center justify-center"><div class="text-4xl">＋</div><div class="font-bold mt-2">Thêm môn</div></div>` : ""}</div></main>`);
+}
+let SEL = new Set(), CS = "";
+const selIds = () => DB.quizzes.filter((q) => SEL.has(q.id)).map((q) => q.id);
+function toggleSel(id, on) { on ? SEL.add(id) : SEL.delete(id); selbar(); }
+function selbar() {
+  const el = $("#selbar"); if (!el) return; const n = SEL.size;
+  el.innerHTML = n ? `<span class="text-sm font-semibold">Đã chọn ${n} bài</span><div class="flex flex-wrap gap-2"><a href="#/m/${selIds().join(",")}" class="btn b-pri">▶ Làm chung ${n} bài</a>${isOwner() ? `<button class="btn b-sec" onclick="saveCombo()">🔗 Lưu thành cụm</button>` : ""}<button class="btn b-sec" onclick="viewSubject(CS)">Bỏ chọn</button></div>` : `<span class="text-xs text-slate-500">☑ Tích chọn nhiều bài để gộp thành một cụm và làm chung.</span>`;
 }
 function viewSubject(id) {
-  const s = SUBJ.find((x) => x.id === id); if (!s) return nf();
-  const fs = DB.folders.filter((f) => f.subject === id), qs = DB.quizzes.filter((q) => q.subject === id);
+  const s = subs().find((x) => x.id === id); if (!s) return nf();
+  SEL = new Set(); CS = id;
+  const fs = DB.folders.filter((f) => f.subject === id), qs = DB.quizzes.filter((q) => q.subject === id), cb = (DB.combos || []).filter((c) => c.subject === id);
   const grp = (f, name) => { const l = qs.filter((q) => (q.folder || "") === (f ? f.id : "")); if (!f && !l.length) return "";
     return `<section class="mb-6"><div class="flex items-center justify-between mb-2"><h3 class="font-bold text-slate-700">📁 ${esc(name)} <span class="text-xs font-medium text-slate-400">(${l.length})</span></h3>
     ${f && isOwner() ? `<button class="text-xs text-rose-600 hover:underline cursor-pointer" onclick="delFolder('${f.id}')">Xoá nhánh</button>` : ""}</div>
-    <div class="space-y-3">${l.map((q) => quizRow(q)).join("") || `<div class="text-sm text-slate-400 px-1">Nhánh này chưa có bài.</div>`}</div></section>`; };
-  app(header(`${s.e} ${s.n}`, "Danh sách bài tập", "#/") + `<main class="max-w-6xl w-full mx-auto px-4 py-6 flex-1">
-  <div class="flex flex-wrap gap-2 items-center justify-between mb-5"><div class="text-sm text-slate-500">${qs.length} bài • ${fs.length} nhánh</div>
+    <div class="space-y-3">${l.map((q) => quizRow(q, false, true)).join("") || `<div class="text-sm text-slate-400 px-1">Nhánh này chưa có bài.</div>`}</div></section>`; };
+  const combos = cb.length ? `<section class="mb-6"><h3 class="font-bold text-slate-700 mb-2">🔗 Cụm bài làm chung</h3><div class="space-y-3">${cb.map((c) => { const ok = c.ids.map((i) => DB.quizzes.find((q) => q.id === i)).filter(Boolean);
+    return `<div class="card p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 border-violet-300"><div class="min-w-0"><div class="font-semibold">${esc(c.title)}</div><div class="text-xs text-slate-500 mt-0.5">${ok.length} bài • ${ok.reduce((a, q) => a + q.questions.length, 0)} câu — ${ok.map((q) => esc(q.title)).join(" + ")}</div></div>
+    <div class="flex gap-2 shrink-0"><a href="#/c/${c.id}" class="btn b-pri">▶ Làm chung</a>${isOwner() ? `<button class="btn b-sec text-rose-600" onclick="delCombo('${c.id}')">🗑 Xoá cụm</button>` : ""}</div></div>`; }).join("")}</div></section>` : "";
+  app(header(`${esc(s.e)} ${esc(s.n)}`, "Danh sách bài tập", "#/") + `<main class="max-w-6xl w-full mx-auto px-4 py-6 flex-1">
+  <div class="flex flex-wrap gap-2 items-center justify-between mb-4"><div class="text-sm text-slate-500">${qs.length} bài • ${fs.length} nhánh</div>
   ${isOwner() ? `<div class="flex flex-wrap gap-2"><input id="nf" class="inp !w-48" placeholder="Tên nhánh mới..."><button class="btn b-sec" onclick="addFolder('${id}')">＋ Thêm nhánh</button><a href="#/e/new/${id}" class="btn b-pri">＋ Bài mới</a></div>` : `<a href="#/e/new/${id}" class="btn b-pri">＋ Bài mới</a>`}</div>
-  ${fs.map((f) => grp(f, f.name)).join("")}${grp(null, "Chưa phân loại")}
+  <div id="selbar" class="sticky top-[72px] z-20 bg-white/95 backdrop-blur border border-slate-200 rounded-xl px-4 py-2 mb-5 flex flex-wrap items-center justify-between gap-2"></div>
+  ${combos}${fs.map((f) => grp(f, f.name)).join("")}${grp(null, "Chưa phân loại")}
   ${!qs.length && !fs.length ? `<div class="card p-10 text-center text-slate-500">Môn này chưa có bài tập nào.</div>` : ""}</main>`);
+  selbar();
+}
+function saveCombo() {
+  modal(`<h3 class="text-lg font-bold">🔗 Lưu thành cụm</h3><p class="text-xs text-slate-500 mt-1">${SEL.size} bài đã chọn sẽ được gộp để làm chung.</p><input id="cn" class="inp mt-3" placeholder="Tên cụm, VD: Ôn tập Chương 4"><div class="flex justify-end gap-3 mt-5"><button class="btn b-sec" onclick="closeM()">Hủy</button><button class="btn b-pri" onclick="doCombo()">Lưu cụm</button></div>`);
+}
+async function doCombo() {
+  const n = $("#cn").value.trim(); if (!n) return toast("Hãy nhập tên cụm!");
+  const c = { id: uid(), subject: CS, title: n, ids: selIds() }; closeM();
+  if (await run(() => commit((d) => (d.combos = d.combos || []).push(c), "Thêm cụm: " + n), "Đã lưu cụm")) route();
+}
+function delCombo(id) {
+  ask("Xoá cụm?", "Chỉ xoá nhóm gộp, các bài bên trong vẫn được giữ nguyên.", "Xoá cụm", async () => {
+    if (await run(() => commit((d) => { d.combos = (d.combos || []).filter((c) => c.id !== id); }, "Xoá cụm"), "Đã xoá cụm")) route();
+  });
 }
 async function addFolder(sid) {
   const n = $("#nf").value.trim(); if (!n) return toast("Nhập tên nhánh trước!");
@@ -183,10 +210,13 @@ function delFolder(fid) {
 
 // ===================== LÀM BÀI (giữ nguyên giao diện MCQ) =====================
 let T;
-function viewTake(id) {
-  const q = DB.quizzes.find((x) => x.id === id); if (!q) return nf();
-  let a = {}; try { a = JSON.parse(localStorage.getItem("qz_prog_" + id) || "{}"); } catch (e) {}
-  T = { q, type: "all", status: "all", search: "", ans: a, nav: true };
+function viewTake(idstr, title) {
+  const srcs = String(idstr).split(",").map((i) => DB.quizzes.find((x) => x.id === i)).filter(Boolean); if (!srcs.length) return nf();
+  const multi = srcs.length > 1, f0 = srcs[0];
+  const q = { id: srcs.map((x) => x.id).join(","), title: title || (multi ? `Làm chung ${srcs.length} bài` : f0.title), subject: f0.subject, exam: multi ? null : f0.exam,
+    questions: srcs.flatMap((x) => x.questions.map((y) => ({ ...y, _qid: x.id, _qt: x.title }))) };
+  const a = {}; srcs.forEach((x) => { try { Object.assign(a, JSON.parse(localStorage.getItem("qz_prog_" + x.id) || "{}")); } catch (e) {} });
+  T = { q, srcs, type: "all", status: "all", src: "all", search: "", ans: a, nav: true };
   const s = sj(q.subject);
   app(header(esc(q.title), `<span class="bg-white/20 text-xs font-bold px-2.5 py-1 rounded-full">${s.n}</span> ${q.exam ? "Kiểm tra " + vd(q.exam) : ""}`, "#/s/" + q.subject,
   `<div class="flex flex-wrap items-center gap-3 bg-white/10 px-4 py-2 rounded-xl border border-white/20 mt-3">
@@ -207,7 +237,7 @@ function viewTake(id) {
   renderAll();
 }
 function resetAll() { T.ans = {}; saveT(); renderAll(); }
-function saveT() { try { localStorage.setItem("qz_prog_" + T.q.id, JSON.stringify(T.ans)); } catch (e) {} }
+function saveT() { T.srcs.forEach((x) => { const ids = new Set(x.questions.map((y) => y.id)), o = {}; for (const k in T.ans) if (ids.has(k)) o[k] = T.ans[k]; try { localStorage.setItem("qz_prog_" + x.id, JSON.stringify(o)); } catch (e) {} }); }
 const norm = (a) => String(a).replace(/\s+/g, "").replace(",", ".");
 function result(q) {
   const a = T.ans[q.id]; if (!a) return "unanswered";
@@ -227,6 +257,7 @@ function stats() {
 function filtered() {
   return T.q.questions.map((q, i) => ({ q, i })).filter(({ q }) => {
     if (T.type !== "all" && q.type !== T.type) return false;
+    if (T.src !== "all" && q._qid !== T.src) return false;
     const r = result(q);
     if (T.status === "unanswered" && r !== "unanswered") return false;
     if (T.status === "wrong" && r !== "wrong") return false;
@@ -239,7 +270,7 @@ function filtered() {
 }
 function chips() {
   const g = (lab, key, arr, on) => `<span class="text-xs font-semibold text-slate-500 uppercase mr-1">${lab}</span>` + arr.map(([v, t]) => `<button onclick="T.${key}='${v}';renderAll()" class="px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${T[key] === v ? on : "bg-slate-100 text-slate-600 hover:bg-slate-200"}">${t}</button>`).join("");
-  $("#chips").innerHTML = g("Dạng:", "type", [["all", "Tất cả"], ["mcq", "4 Phương án"], ["tf", "Đúng / Sai"], ["short", "Trả lời ngắn"]], "bg-blue-100 text-blue-700") + `<span class="w-3"></span>` + g("Lọc:", "status", [["all", "Tất cả"], ["unanswered", "Chưa làm"], ["wrong", "Làm sai"]], "bg-emerald-100 text-emerald-700");
+  $("#chips").innerHTML = g("Dạng:", "type", [["all", "Tất cả"], ["mcq", "4 Phương án"], ["tf", "Đúng / Sai"], ["short", "Trả lời ngắn"]], "bg-blue-100 text-blue-700") + `<span class="w-3"></span>` + g("Lọc:", "status", [["all", "Tất cả"], ["unanswered", "Chưa làm"], ["wrong", "Làm sai"]], "bg-emerald-100 text-emerald-700") + (T.srcs.length > 1 ? `<div class="w-full"></div>` + g("Bài:", "src", [["all", "Tất cả"], ...T.srcs.map((x) => [x.id, esc(x.title)])], "bg-violet-100 text-violet-700") : "");
 }
 function selMCQ(id, k) { const q = T.q.questions.find((x) => x.id === id); T.ans[id] = { selected: k, isCorrect: k === q.answer }; afterAns(id); }
 function selTF(id, key, v) { (T.ans[id] = T.ans[id] || {})[key] = v; afterAns(id); }
@@ -260,7 +291,7 @@ function nav() {
 function cardHTML(q, i) {
   const a = T.ans[q.id], r = result(q);
   const badge = r === "correct" ? `<span class="bg-emerald-100 text-emerald-800 text-xs font-bold px-2.5 py-1 rounded-full">✓ Chính xác!</span>` : r === "wrong" ? `<span class="bg-rose-100 text-rose-800 text-xs font-bold px-2.5 py-1 rounded-full">✕ Chưa chính xác!</span>` : "";
-  let h = `<div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100"><div class="flex flex-wrap items-center gap-2"><span class="bg-indigo-100 text-indigo-800 text-xs font-bold px-2.5 py-1 rounded-lg">Câu ${i + 1}</span><span class="text-xs font-medium text-slate-500">${esc(q.section || TYPES[q.type])}</span></div>
+  let h = `<div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100"><div class="flex flex-wrap items-center gap-2"><span class="bg-indigo-100 text-indigo-800 text-xs font-bold px-2.5 py-1 rounded-lg">Câu ${i + 1}</span><span class="text-xs font-medium text-slate-500">${esc(q.section || TYPES[q.type])}</span>${q._qt && T.srcs.length > 1 ? `<span class="text-xs font-semibold text-violet-600">• ${esc(q._qt)}</span>` : ""}</div>
   <div class="flex items-center gap-2">${badge}${a ? `<button onclick="retry('${q.id}')" class="text-xs font-semibold text-slate-500 hover:text-indigo-600 bg-slate-100 hover:bg-indigo-50 px-2.5 py-1 rounded-lg cursor-pointer">↻ Làm lại câu này</button>` : ""}</div></div>
   <div class="mt-3.5 text-slate-800 text-[15px] leading-relaxed">${fmt(q.question)}</div>${q.image ? `<img src="${q.image}" class="mt-3 max-h-80 rounded-xl border border-slate-200">` : ""}`;
   const exBox = (t, cls = "bg-blue-50/80 border-blue-200", tc = "text-blue-900") => `<div class="mt-4 p-4 rounded-xl ${cls} border text-sm fade-in"><div class="font-bold ${tc} mb-1.5">${t}</div>${q.explanation ? `<div class="leading-relaxed text-slate-700">${fmt(q.explanation)}</div>` : `<div class="text-slate-400 italic">Chưa có lời giải thích.</div>`}</div>`;
@@ -307,7 +338,7 @@ function viewEdit(id, subj) {
   ${isOwner() ? "" : `<div class="bg-amber-50 border border-amber-300 text-amber-900 text-sm rounded-xl p-3">Bạn chưa nhập token nên chỉ có thể soạn thử. Bấm <b>🔑 Đăng nhập</b> để có thể lưu bài lên web.</div>`}
   <div class="card p-4 grid md:grid-cols-12 gap-3">
    <div class="md:col-span-12"><label class="text-xs font-semibold text-slate-500">Tên bài</label><input class="inp font-semibold" value="${esc(E.title)}" oninput="E.title=this.value" placeholder="VD: Bài 12: Đại cương Polymer"></div>
-   <div class="md:col-span-3"><label class="text-xs font-semibold text-slate-500">Môn</label><select class="inp" onchange="E.subject=this.value;E.folder='';fillF()">${SUBJ.map((s) => `<option value="${s.id}" ${s.id === E.subject ? "selected" : ""}>${s.e} ${s.n}</option>`).join("")}</select></div>
+   <div class="md:col-span-3"><label class="text-xs font-semibold text-slate-500">Môn</label><select class="inp" onchange="E.subject=this.value;E.folder='';fillF()">${subs().map((s) => `<option value="${s.id}" ${s.id === E.subject ? "selected" : ""}>${s.e} ${s.n}</option>`).join("")}</select></div>
    <div class="md:col-span-5"><label class="text-xs font-semibold text-slate-500">Nhánh (thư mục)</label><select id="fsel" class="inp" onchange="E.folder=this.value;$('#fnew').classList.toggle('hidden',this.value!=='__new')"></select><input id="fnew" class="inp mt-2 hidden" placeholder="Tên nhánh mới..." oninput="E.newFolder=this.value"></div>
    <div class="md:col-span-4"><label class="text-xs font-semibold text-slate-500">Gán mác “Kiểm tra”</label><div class="flex items-center gap-2"><input type="checkbox" class="w-5 h-5" ${E.exam ? "checked" : ""} onchange="E.exam=this.checked?(E.exam||new Date().toISOString().slice(0,10)):null;$('#exd').disabled=!this.checked;$('#exd').value=E.exam||''"><input id="exd" type="date" class="inp" value="${E.exam || ""}" ${E.exam ? "" : "disabled"} onchange="E.exam=this.value||null"></div></div></div>
   <div class="card p-4 space-y-2"><div class="flex flex-wrap justify-between gap-2"><div><h2 class="font-bold">✨ Dán nội dung thô để tự động chia câu</h2><p class="text-xs text-slate-500">Nhận diện: 4 phương án (A. B. C. D.), Đúng/Sai (a) b) c) d)), còn lại là Trả lời ngắn.</p></div>
@@ -316,7 +347,8 @@ function viewEdit(id, subj) {
   <div class="flex flex-wrap gap-2"><button class="btn b-pri" onclick="parseRaw(false)">⚡ Phân tích (thay thế)</button><button class="btn b-sec" onclick="parseRaw(true)">➕ Nối thêm</button></div></div>
   <div class="card p-4"><h2 class="font-bold mb-2">🎛️ Đổi dạng hàng loạt (câu N → M)</h2><div class="grid grid-cols-2 md:grid-cols-4 gap-3 items-end">
   <input id="bf" type="number" min="1" value="1" class="inp"><input id="bt" type="number" min="1" value="5" class="inp"><select id="bty" class="inp">${Object.entries(TYPES).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select><button class="btn b-pri" onclick="batch()">Áp dụng</button></div></div>
-  <details class="card p-4"><summary class="font-bold cursor-pointer">📋 Bảng nhập đáp án nhanh</summary><p class="text-xs text-slate-500 my-2">4 phương án: A/B/C/D • Đúng/Sai: 4 ký tự Đ/S (vd: ĐSSĐ) • Trả lời ngắn: nhập đáp số.</p><div id="qa" class="grid grid-cols-2 md:grid-cols-4 gap-2"></div></details>
+  <div class="card p-4"><div class="flex flex-wrap justify-between gap-2 mb-2"><h2 class="font-bold">📍 Bảng định vị câu hỏi</h2><span class="text-[11px] text-slate-500"><b class="text-emerald-600">●</b> đủ đáp án &nbsp;<b class="text-amber-600">●</b> còn thiếu • bấm số để nhảy tới câu</span></div><div id="qnav" class="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto"></div></div>
+  <details open class="card p-4"><summary class="font-bold cursor-pointer">📋 Bảng nhập đáp án nhanh</summary><p class="text-xs text-slate-500 my-2">Phím <b>Enter / ↓ / →</b> sang ô kế, <b>↑ / ←</b> về ô trước (gõ A-D hoặc 4 ký tự Đ/S sẽ tự nhảy ô). 4 phương án: A/B/C/D • Đúng/Sai: 4 ký tự Đ/S (vd: ĐSSĐ) • Trả lời ngắn: nhập đáp số.</p><div id="qa" class="grid grid-cols-2 md:grid-cols-4 gap-2"></div></details>
   <div class="sticky top-[76px] z-20 bg-white/95 backdrop-blur border border-slate-200 rounded-xl p-2 flex flex-wrap items-center gap-1"><span class="text-xs font-bold text-slate-500 mr-1">∑ Công thức:</span>${SN.map((s, k) => `<button onmousedown="event.preventDefault()" onclick="ins(${k})" class="px-2 py-1 text-xs rounded-md bg-slate-100 hover:bg-indigo-100 cursor-pointer">${esc(s[0])}</button>`).join("")}<span class="text-[11px] text-slate-400 ml-1">Bấm vào ô văn bản rồi chọn ký hiệu • công thức nằm giữa $...$</span></div>
   <div id="cards" class="space-y-4"></div>
   <div class="flex flex-wrap gap-2">${Object.entries(TYPES).map(([k, v]) => `<button class="btn b-sec" onclick="addQ('${k}')">＋ Thêm câu ${v}</button>`).join("")}</div>
@@ -362,13 +394,29 @@ function cards() {
     ${b}${q.type !== "tf" ? `<textarea data-m rows="2" class="inp mt-3" oninput="S(${i},'explanation',this.value)" placeholder="💡 Thêm giải thích (hiện sau khi học sinh trả lời)">${esc(q.explanation)}</textarea>` : ""}
     <div class="mt-3 p-3 rounded-xl bg-slate-50 border border-dashed border-slate-300 text-sm"><div class="text-[11px] font-bold uppercase text-slate-400 mb-1">Xem trước</div><div id="pv${i}"></div></div></div>`;
   }).join("") || `<div class="card p-8 text-center text-slate-400">Chưa có câu hỏi. Dán nội dung thô ở trên hoặc bấm “Thêm câu”.</div>`;
-  E.questions.forEach((_, i) => pv(i));
+  E.questions.forEach((_, i) => pv(i)); qnav();
 }
 function qa() {
-  const el = $("#qa"); if (!el) return;
+  const el = $("#qa"); if (!el) return; qnav();
   const val = (q) => q.type === "mcq" ? (q.answer >= 0 ? "ABCD"[q.answer] : "") : q.type === "tf" ? q.statements.map((s) => (s.answer ? "Đ" : "S")).join("") : (q.answer || [""])[0];
-  el.innerHTML = E.questions.map((q, i) => `<label class="flex items-center gap-1.5 text-xs font-bold text-slate-500">${i + 1}<input class="inp !py-1 font-semibold" value="${esc(val(q))}" onchange="qaSet(${i},this.value)"></label>`).join("");
+  el.innerHTML = E.questions.map((q, i) => `<label class="flex items-center gap-1.5 text-xs font-bold text-slate-500">${i + 1}<input data-qa="${i}" class="inp !py-1 font-semibold" value="${esc(val(q))}" onchange="qaSet(${i},this.value)" oninput="qaAuto(this,${i})" onkeydown="qaKey(event,${i})"></label>`).join("");
 }
+function qaGo(j) { const n = document.querySelector(`[data-qa="${j}"]`); if (n) { n.focus(); n.select(); return true; } }
+function qaKey(e, i) {
+  const el = e.target, k = e.key, c = el.selectionStart === el.selectionEnd;
+  if (k === "Enter" || k === "ArrowDown" || (k === "ArrowRight" && c && el.selectionStart === el.value.length)) { if (qaGo(i + 1)) e.preventDefault(); }
+  else if (k === "ArrowUp" || (k === "ArrowLeft" && c && el.selectionStart === 0)) { if (qaGo(i - 1)) e.preventDefault(); }
+}
+function qaAuto(el, i) {
+  const q = E.questions[i], v = el.value.trim();
+  if ((q.type === "mcq" && /^[a-d]$/i.test(v)) || (q.type === "tf" && v.replace(/[^ĐđDdSs]/g, "").length >= 4)) { el.value = v.toUpperCase(); qaSet(i, el.value); qaGo(i + 1); }
+}
+function qnav() {
+  const el = $("#qnav"); if (!el) return;
+  const ok = (q) => q.type === "mcq" ? q.answer >= 0 : q.type === "short" ? !!(q.answer || [""])[0] : q.statements.some((s) => s.text);
+  el.innerHTML = E.questions.map((q, i) => `<button onclick="goQ(${i})" title="${TYPES[q.type]}" class="w-9 h-8 text-xs rounded-md border font-bold cursor-pointer ${ok(q) ? "bg-emerald-100 border-emerald-300 text-emerald-800" : "bg-amber-100 border-amber-300 text-amber-800"}">${i + 1}</button>`).join("") || `<span class="text-xs text-slate-400">Chưa có câu hỏi.</span>`;
+}
+function goQ(i) { const c = $("#c" + i); if (!c) return; scrollTo({ top: c.getBoundingClientRect().top + scrollY - 150, behavior: "smooth" }); c.classList.add("ring-2", "ring-indigo-500"); setTimeout(() => c.classList.remove("ring-2", "ring-indigo-500"), 1200); }
 function qaSet(i, v) {
   const q = E.questions[i]; v = v.trim();
   if (q.type === "mcq") { const k = "ABCD".indexOf(v.toUpperCase()); if (k >= 0) q.answer = k; }
@@ -388,8 +436,8 @@ function batch() {
   cards(); qa(); toast(`Đã đổi câu ${n} → ${m} sang “${TYPES[t]}”`);
 }
 // Ảnh (nén bớt để file dữ liệu nhẹ)
-function readImg(file, cb) {
-  const r = new FileReader(); r.onload = (e) => { const im = new Image(); im.onload = () => { const k = Math.min(1, 1000 / Math.max(im.width, im.height)), c = document.createElement("canvas"); c.width = im.width * k; c.height = im.height * k; const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height); cb(c.toDataURL("image/jpeg", 0.78)); }; im.src = e.target.result; }; r.readAsDataURL(file);
+function readImg(file, cb, max = 1000) {
+  const r = new FileReader(); r.onload = (e) => { const im = new Image(); im.onload = () => { const k = Math.min(1, max / Math.max(im.width, im.height)), c = document.createElement("canvas"); c.width = im.width * k; c.height = im.height * k; const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height); cb(c.toDataURL("image/jpeg", 0.78)); }; im.src = e.target.result; }; r.readAsDataURL(file);
 }
 function upImg(e, i) { const f = e.target.files[0]; if (f) readImg(f, (d) => { E.questions[i].image = d; cards(); }); }
 function pasteImg(e, i) { const it = [...(e.clipboardData?.items || [])].find((x) => x.type.startsWith("image/")); if (!it) return; e.preventDefault(); readImg(it.getAsFile(), (d) => { E.questions[i].image = d; cards(); toast("Đã dán ảnh!"); }); }
@@ -454,10 +502,38 @@ async function saveQuiz() {
   if (ok) location.hash = "#/s/" + quiz.subject;
 }
 
+// ===================== QUẢN LÝ MÔN HỌC =====================
+let SE;
+function editSubj(id) { const x = id ? subs().find((y) => y.id === id) : null; SE = x ? { ...x } : { id: uid(), n: "", e: "📚", c1: "#6366f1", c2: "#0ea5e9", bg: "", isNew: true }; subjModal(); }
+function subjModal() {
+  modal(`<h3 class="text-lg font-bold">${SE.isNew ? "Thêm môn mới" : "Chỉnh sửa môn"}</h3>
+  <div id="sp" class="rounded-2xl p-5 text-white ts mt-3"></div>
+  <div class="grid grid-cols-4 gap-2 mt-3"><div><label class="text-xs font-semibold text-slate-500">Biểu tượng</label><input class="inp" value="${esc(SE.e)}" oninput="SE.e=this.value;spv()"></div><div class="col-span-3"><label class="text-xs font-semibold text-slate-500">Tên môn</label><input class="inp" value="${esc(SE.n)}" oninput="SE.n=this.value;spv()" placeholder="VD: Địa lí"></div></div>
+  <div class="grid grid-cols-2 gap-2 mt-3"><div><label class="text-xs font-semibold text-slate-500">Màu 1</label><input type="color" class="w-full h-10 rounded-lg cursor-pointer" value="${SE.c1}" oninput="SE.c1=this.value;spv()"></div><div><label class="text-xs font-semibold text-slate-500">Màu 2</label><input type="color" class="w-full h-10 rounded-lg cursor-pointer" value="${SE.c2}" oninput="SE.c2=this.value;spv()"></div></div>
+  <div class="flex flex-wrap gap-2 mt-3"><label class="btn b-sec cursor-pointer">🖼 Chọn hình nền<input type="file" accept="image/*" class="hidden" onchange="subjBg(event)"></label>${SE.bg ? `<button class="btn b-sec text-rose-600" onclick="SE.bg='';subjModal()">Bỏ hình nền</button>` : ""}</div>
+  <div class="flex justify-between gap-2 mt-5">${SE.isNew ? "<span></span>" : `<button class="btn b-sec text-rose-600" onclick="delSubj()">🗑 Xoá môn</button>`}<div class="flex gap-2"><button class="btn b-sec" onclick="closeM()">Hủy</button><button class="btn b-pri" onclick="saveSubj()">Lưu</button></div></div>`);
+  spv();
+}
+function spv() { const p = $("#sp"); if (!p) return; p.style.cssText = sbg(SE); p.innerHTML = `<div class="text-3xl">${esc(SE.e)}</div><div class="text-lg font-bold">${esc(SE.n || "Tên môn")}</div>`; }
+function subjBg(e) { const f = e.target.files[0]; if (f) readImg(f, (d) => { SE.bg = d; subjModal(); }, 700); }
+const initSubs = (d) => { if (!d.subjects || !d.subjects.length) d.subjects = JSON.parse(JSON.stringify(DEF)); };
+async function saveSubj() {
+  if (!SE.n.trim()) return toast("Hãy nhập tên môn!");
+  const x = { id: SE.id, n: SE.n.trim(), e: SE.e || "📚", c1: SE.c1, c2: SE.c2, bg: SE.bg }; closeM();
+  if (await run(() => commit((d) => { initSubs(d); const k = d.subjects.findIndex((y) => y.id === x.id); if (k >= 0) d.subjects[k] = x; else d.subjects.push(x); }, "Cập nhật môn: " + x.n), "Đã lưu môn")) route();
+}
+function delSubj() {
+  if (DB.quizzes.some((q) => q.subject === SE.id)) return toast("Hãy xoá hết bài trong môn này trước khi xoá môn!");
+  const id = SE.id; closeM();
+  ask("Xoá môn học?", `Môn “${esc(SE.n)}” sẽ bị xoá khỏi trang chủ.`, "Xoá môn", async () => {
+    if (await run(() => commit((d) => { initSubs(d); d.subjects = d.subjects.filter((y) => y.id !== id); d.folders = d.folders.filter((f) => f.subject !== id); d.combos = (d.combos || []).filter((c) => c.subject !== id); }, "Xoá môn"), "Đã xoá môn")) route();
+  });
+}
+
 // ===================== ĐIỀU HƯỚNG =====================
 function route() {
   const h = location.hash.slice(2).split("/"); scrollTo(0, 0);
-  if (h[0] === "s") viewSubject(h[1]); else if (h[0] === "q") viewTake(h[1]); else if (h[0] === "e") viewEdit(h[1], h[2]); else viewHome();
+  if (h[0] === "m") viewTake(h[1]); else if (h[0] === "c") { const c = DB.combos.find((x) => x.id === h[1]); c ? viewTake(c.ids.join(","), c.title) : nf(); } else if (h[0] === "s") viewSubject(h[1]); else if (h[0] === "q") viewTake(h[1]); else if (h[0] === "e") viewEdit(h[1], h[2]); else viewHome();
 }
 window.addEventListener("hashchange", route);
 (async () => {
