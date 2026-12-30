@@ -175,7 +175,7 @@ function viewSubject(id) {
   const combos = cb.length ? `<section class="mb-6"><h3 class="font-bold text-slate-700 mb-2">🔗 Cụm bài làm chung</h3><div class="space-y-3">${cb.map((c) => comboRow(c)).join("")}</div></section>` : "";
   app(header(`${esc(s.e)} ${esc(s.n)}`, "Danh sách bài tập", "#/") + `<main class="max-w-6xl w-full mx-auto px-4 py-6 flex-1">
   <div class="flex flex-wrap gap-2 items-center justify-between mb-4"><div class="text-sm text-slate-500">${qs.length} bài • ${fs.length} nhánh</div>
-  ${isOwner() ? `<div class="flex flex-wrap gap-2"><input id="nf" class="inp !w-48" placeholder="Tên nhánh mới..."><button class="btn b-sec" onclick="addFolder('${id}')">＋ Thêm nhánh</button><a href="#/e/new/${id}" class="btn b-pri">＋ Bài mới</a></div>` : `<a href="#/e/new/${id}" class="btn b-pri">＋ Bài mới</a>`}</div>
+  <div class="flex flex-wrap gap-2"><a href="#/test/${id}" class="btn b-sec border border-indigo-200 text-indigo-700 hover:bg-indigo-50">📝 Tạo bài kiểm tra</a>${isOwner() ? `<input id="nf" class="inp !w-48" placeholder="Tên nhánh mới..."><button class="btn b-sec" onclick="addFolder('${id}')">＋ Thêm nhánh</button>` : ""}<a href="#/e/new/${id}" class="btn b-pri">＋ Bài mới</a></div></div>
   <div id="selbar" class="sticky top-[72px] z-20 bg-white/95 backdrop-blur border border-slate-200 rounded-xl px-4 py-2 mb-5 flex flex-wrap items-center justify-between gap-2"></div>
   ${combos}${fs.map((f) => grp(f, f.name)).join("")}${grp(null, "Chưa phân loại")}
   ${!qs.length && !fs.length ? `<div class="card p-10 text-center text-slate-500">Môn này chưa có bài tập nào.</div>` : ""}</main>`);
@@ -224,12 +224,19 @@ function delFolder(fid) {
 
 // ===================== LÀM BÀI (giữ nguyên giao diện MCQ) =====================
 let T;
-function viewTake(idstr, title) {
-  const srcs = String(idstr).split(",").map((i) => DB.quizzes.find((x) => x.id === i)).filter(Boolean); if (!srcs.length) return nf();
-  const multi = srcs.length > 1, f0 = srcs[0];
-  const q = { id: srcs.map((x) => x.id).join(","), title: title || (multi ? `Làm chung ${srcs.length} bài` : f0.title), subject: f0.subject, exam: multi ? null : f0.exam,
-    questions: srcs.flatMap((x) => x.questions.map((y) => ({ ...y, _qid: x.id, _qt: x.title }))) };
-  const a = {}; srcs.forEach((x) => { try { Object.assign(a, JSON.parse(localStorage.getItem("qz_prog_" + x.id) || "{}")); } catch (e) {} });
+function viewTake(idstr, title, customQuiz) {
+  let srcs, q, a = {};
+  if (customQuiz) {
+    srcs = [customQuiz];
+    q = customQuiz;
+    try { Object.assign(a, JSON.parse(localStorage.getItem("qz_prog_" + customQuiz.id) || "{}")); } catch (e) {}
+  } else {
+    srcs = String(idstr).split(",").map((i) => DB.quizzes.find((x) => x.id === i)).filter(Boolean); if (!srcs.length) return nf();
+    const multi = srcs.length > 1, f0 = srcs[0];
+    q = { id: srcs.map((x) => x.id).join(","), title: title || (multi ? `Làm chung ${srcs.length} bài` : f0.title), subject: f0.subject, exam: multi ? null : f0.exam,
+      questions: srcs.flatMap((x) => x.questions.map((y) => ({ ...y, _qid: x.id, _qt: x.title }))) };
+    srcs.forEach((x) => { try { Object.assign(a, JSON.parse(localStorage.getItem("qz_prog_" + x.id) || "{}")); } catch (e) {} });
+  }
   T = { q, srcs, type: "all", status: "all", src: "all", search: "", ans: a, nav: true };
   const s = sj(q.subject);
   app(header(esc(q.title), `<span class="bg-white/20 text-xs font-bold px-2.5 py-1 rounded-full">${s.n}</span> ${q.exam ? "Kiểm tra " + vd(q.exam) : ""}`, "#/s/" + q.subject,
@@ -239,14 +246,24 @@ function viewTake(idstr, title) {
   <div class="text-center px-2"><div class="text-xs text-rose-200">Làm sai</div><div class="font-bold text-rose-300" id="st-w"></div></div>
   <button onclick="ask('Làm lại toàn bộ bài?','Tất cả lựa chọn và tiến độ của bài này sẽ được đặt lại.','Đồng ý làm lại',resetAll)" class="ml-auto bg-white/20 hover:bg-white/30 text-xs font-semibold px-3 py-2 rounded-lg cursor-pointer">↻ Làm lại tất cả</button></div>
   <div class="w-full bg-blue-950/40 h-2 rounded-full mt-3 overflow-hidden"><div id="pbar" class="bg-emerald-400 h-full transition-all" style="width:0%"></div></div>`) +
-  `<main class="max-w-6xl w-full mx-auto px-4 py-6 flex-1"><div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 mb-6 space-y-3">
-  <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-center"><div id="chips" class="md:col-span-9 flex flex-wrap items-center gap-1.5"></div>
-  <input id="srch" oninput="T.search=this.value.trim().toLowerCase();renderAll()" placeholder="Tìm từ khóa..." class="md:col-span-3 inp"></div>
-  <div class="pt-2 border-t border-slate-100"><div class="flex justify-between mb-2"><span class="text-xs font-semibold text-slate-500">Danh sách câu hỏi (<span id="fc"></span> câu) — Bấm số để nhảy tới câu:</span>
-  <button onclick="T.nav=!T.nav;$('#nav').classList.toggle('hidden');this.textContent=T.nav?'Thu gọn bảng số':'Mở rộng bảng số'" class="text-xs text-indigo-600 hover:underline cursor-pointer">Thu gọn bảng số</button></div>
-  <div id="nav" class="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto p-1"></div></div></div>
-  <div id="qlist" class="space-y-6"></div>
-  <div id="empty" class="hidden bg-white rounded-2xl border p-12 text-center text-slate-500">Không tìm thấy câu hỏi phù hợp. <button class="text-indigo-600 underline cursor-pointer" onclick="T.type=T.status='all';T.search='';$('#srch').value='';renderAll()">Xóa bộ lọc</button></div></main>
+  `<main class="max-w-6xl w-full mx-auto px-4 py-6 flex-1"><div class="flex flex-col lg:flex-row gap-6 items-start">
+  <div class="flex-1 min-w-0 w-full space-y-6">
+    <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4">
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-center"><div id="chips" class="md:col-span-9 flex flex-wrap items-center gap-1.5"></div>
+      <input id="srch" oninput="T.search=this.value.trim().toLowerCase();renderAll()" placeholder="Tìm từ khóa..." class="md:col-span-3 inp"></div>
+    </div>
+    <div id="qlist" class="space-y-6"></div>
+    <div id="empty" class="hidden bg-white rounded-2xl border p-12 text-center text-slate-500">Không tìm thấy câu hỏi phù hợp. <button class="text-indigo-600 underline cursor-pointer" onclick="T.type=T.status='all';T.search='';$('#srch').value='';renderAll()">Xóa bộ lọc</button></div>
+  </div>
+  <aside class="w-full lg:w-64 shrink-0 lg:sticky lg:top-[180px]">
+    <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4">
+      <div class="flex items-center justify-between gap-2 mb-2"><span class="text-xs font-semibold text-slate-500">Danh sách câu hỏi (<span id="fc"></span> câu)</span>
+      <button onclick="T.nav=!T.nav;$('#nav').classList.toggle('hidden');this.textContent=T.nav?'Thu gọn':'Mở rộng'" class="text-xs text-indigo-600 hover:underline cursor-pointer shrink-0">Thu gọn</button></div>
+      <div class="text-[11px] text-slate-400 mb-2">Bấm số để nhảy tới câu:</div>
+      <div id="nav" class="flex flex-wrap gap-1.5 max-h-[60vh] overflow-y-auto p-1"></div>
+    </div>
+  </aside>
+</div></main>
   <button onclick="scrollTo({top:0,behavior:'smooth'})" class="fixed bottom-6 right-6 bg-indigo-600 hover:bg-indigo-700 text-white w-11 h-11 rounded-full shadow-lg cursor-pointer z-20">↑</button>`);
   renderAll();
 }
@@ -544,10 +561,265 @@ function delSubj() {
   });
 }
 
+
+// ===================== TẠO BÀI KIỂM TRA =====================
+let TB = null;
+function tbCount(q) {
+  const c = { mcq: 0, tf: 0, short: 0 };
+  (q.questions || []).forEach((x) => { if (c[x.type] !== undefined) c[x.type]++; });
+  return c;
+}
+function viewTestBuilder(sid) {
+  const s = subs().find((x) => x.id === sid); if (!s) return nf();
+  const qs = DB.quizzes.filter((q) => q.subject === sid);
+  const cbs = (DB.combos || []).filter((c) => c.subject === sid);
+  TB = {
+    subject: sid,
+    selectedQuizIds: new Set(),
+    counts: {}, // quizId -> { mcq, tf, short }
+    randomMode: false,
+    totalCount: ""
+  };
+  app(header(`📝 Tạo bài kiểm tra`, `${esc(s.e)} ${esc(s.n)}`, "#/s/" + sid) + `<main class="max-w-5xl w-full mx-auto px-4 py-6 flex-1 space-y-6">
+    <section class="card p-5 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-lg font-bold text-slate-800">1. Các bài kiểm tra</h2>
+          <p class="text-xs text-slate-500 mt-0.5">Chọn các bài hoặc cụm bài. Khi chọn cụm bài, từng bài riêng lẻ trong cụm sẽ tự động xuất hiện ở bảng cấu hình bên dưới.</p>
+        </div>
+        <div class="flex gap-2">
+          <button class="btn b-sec text-xs !px-3 !py-1.5" onclick="tbSelectAll(true)">Chọn tất cả</button>
+          <button class="btn b-sec text-xs !px-3 !py-1.5" onclick="tbSelectAll(false)">Bỏ chọn</button>
+        </div>
+      </div>
+      ${cbs.length ? `<div>
+        <div class="text-xs font-bold text-violet-700 uppercase mb-2">🔗 Cụm bài</div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">${cbs.map((c) => {
+          const okIds = c.ids.filter((i) => qs.some((q) => q.id === i));
+          return `<label class="flex items-start gap-2.5 p-3 rounded-xl border border-violet-200 bg-violet-50/40 hover:bg-violet-50 cursor-pointer transition">
+            <input type="checkbox" class="w-4 h-4 mt-0.5 shrink-0 cursor-pointer" data-tb-combo="${c.id}" onchange="tbToggleCombo('${c.id}', this.checked)">
+            <div class="min-w-0">
+              <div class="font-semibold text-sm text-slate-800">${esc(c.title)}</div>
+              <div class="text-xs text-slate-500 mt-0.5">${okIds.length} bài: ${okIds.map((i) => esc((qs.find((q) => q.id === i) || {}).title || "")).join(", ")}</div>
+            </div>
+          </label>`;
+        }).join("")}</div>
+      </div>` : ""}
+      <div>
+        <div class="text-xs font-bold text-slate-600 uppercase mb-2">📄 Các bài riêng lẻ</div>
+        ${qs.length ? `<div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">${qs.map((q) => {
+          const c = tbCount(q);
+          return `<label class="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition">
+            <input type="checkbox" class="w-4 h-4 mt-0.5 shrink-0 cursor-pointer" data-tb-quiz="${q.id}" onchange="tbToggleQuiz('${q.id}', this.checked)">
+            <div class="min-w-0">
+              <div class="font-semibold text-sm text-slate-800">${esc(q.title)}</div>
+              <div class="text-xs text-slate-500 mt-0.5">${q.questions.length} câu (4PA: ${c.mcq} • Đ/S: ${c.tf} • Điền số: ${c.short})</div>
+            </div>
+          </label>`;
+        }).join("")}</div>` : `<div class="text-sm text-slate-400">Môn này chưa có bài tập nào.</div>`}
+      </div>
+    </section>
+
+    <section class="card p-5 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-lg font-bold text-slate-800">2. Cấu hình bài kiểm tra</h2>
+          <p class="text-xs text-slate-500 mt-0.5">Điều chỉnh số câu cho từng dạng ở mỗi bài, hoặc bấm <b>Ngẫu nhiên</b> và nhập tổng số câu.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-3 bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl">
+          <div class="flex items-center gap-2">
+            <label class="text-xs font-semibold text-slate-700 whitespace-nowrap" for="tb-total">Tổng số câu:</label>
+            <input id="tb-total" type="number" min="1" placeholder="Tự động" class="inp !w-24 !py-1.5 text-center font-bold" oninput="TB.totalCount=this.value">
+          </div>
+          <button id="tb-rand-btn" class="btn b-sec border border-slate-300" onclick="tbToggleRandom()">🎲 Ngẫu nhiên</button>
+        </div>
+      </div>
+
+      <div id="tb-config-wrap"></div>
+
+      <div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100">
+        <div id="tb-summary" class="text-sm text-slate-600"></div>
+        <button class="btn b-pri !px-6 !py-2.5" onclick="tbStart()">🚀 Bắt đầu làm bài kiểm tra</button>
+      </div>
+    </section>
+  </main>`);
+  tbRenderConfig();
+}
+function tbSyncCheckboxes() {
+  document.querySelectorAll("[data-tb-quiz]").forEach((el) => {
+    el.checked = TB.selectedQuizIds.has(el.dataset.tbQuiz);
+  });
+  document.querySelectorAll("[data-tb-combo]").forEach((el) => {
+    const c = (DB.combos || []).find((x) => x.id === el.dataset.tbCombo);
+    if (!c) return;
+    const validIds = c.ids.filter((id) => DB.quizzes.some((q) => q.id === id && q.subject === TB.subject));
+    el.checked = validIds.length > 0 && validIds.every((id) => TB.selectedQuizIds.has(id));
+  });
+}
+function tbToggleQuiz(qid, on) {
+  if (on) {
+    TB.selectedQuizIds.add(qid);
+    if (!TB.counts[qid]) {
+      const q = DB.quizzes.find((x) => x.id === qid);
+      TB.counts[qid] = q ? { ...tbCount(q) } : { mcq: 0, tf: 0, short: 0 };
+    }
+  } else {
+    TB.selectedQuizIds.delete(qid);
+  }
+  tbSyncCheckboxes();
+  tbRenderConfig();
+}
+function tbToggleCombo(cid, on) {
+  const c = (DB.combos || []).find((x) => x.id === cid); if (!c) return;
+  c.ids.forEach((qid) => {
+    const q = DB.quizzes.find((x) => x.id === qid && x.subject === TB.subject);
+    if (!q) return;
+    if (on) {
+      TB.selectedQuizIds.add(qid);
+      if (!TB.counts[qid]) TB.counts[qid] = { ...tbCount(q) };
+    } else {
+      TB.selectedQuizIds.delete(qid);
+    }
+  });
+  tbSyncCheckboxes();
+  tbRenderConfig();
+}
+function tbSelectAll(on) {
+  DB.quizzes.filter((q) => q.subject === TB.subject).forEach((q) => {
+    if (on) {
+      TB.selectedQuizIds.add(q.id);
+      if (!TB.counts[q.id]) TB.counts[q.id] = { ...tbCount(q) };
+    } else {
+      TB.selectedQuizIds.delete(q.id);
+    }
+  });
+  tbSyncCheckboxes();
+  tbRenderConfig();
+}
+function tbToggleRandom() {
+  TB.randomMode = !TB.randomMode;
+  const btn = $("#tb-rand-btn");
+  if (btn) {
+    btn.className = TB.randomMode
+      ? "btn b-pri ring-2 ring-indigo-300"
+      : "btn b-sec border border-slate-300";
+    btn.textContent = TB.randomMode ? "🎲 Đang chọn Ngẫu nhiên" : "🎲 Ngẫu nhiên";
+  }
+  tbRenderConfig();
+}
+function tbSetCount(qid, type, val, max) {
+  let n = parseInt(val, 10);
+  if (isNaN(n) || n < 0) n = 0;
+  if (n > max) n = max;
+  TB.counts[qid] = TB.counts[qid] || { mcq: 0, tf: 0, short: 0 };
+  TB.counts[qid][type] = n;
+  const input = document.querySelector(`[data-tb-inp="${qid}-${type}"]`);
+  if (input && String(n) !== String(val)) input.value = n;
+  tbUpdateSummary();
+}
+function tbUpdateSummary() {
+  const sumEl = $("#tb-summary"); if (!sumEl) return;
+  const sel = DB.quizzes.filter((q) => TB.selectedQuizIds.has(q.id));
+  const maxTotal = sel.reduce((acc, q) => acc + q.questions.length, 0);
+  if (!sel.length) { sumEl.textContent = "Chưa chọn bài nào."; return; }
+  if (TB.randomMode) {
+    sumEl.innerHTML = `Chế độ <b>Ngẫu nhiên</b>: tối đa <b>${maxTotal}</b> câu từ <b>${sel.length}</b> bài đã chọn.`;
+  } else {
+    const manualTotal = sel.reduce((acc, q) => {
+      const c = TB.counts[q.id] || { mcq: 0, tf: 0, short: 0 };
+      return acc + (c.mcq || 0) + (c.tf || 0) + (c.short || 0);
+    }, 0);
+    sumEl.innerHTML = `Đã chọn <b>${manualTotal}</b> / ${maxTotal} câu từ <b>${sel.length}</b> bài.`;
+  }
+}
+function tbRenderConfig() {
+  const wrap = $("#tb-config-wrap"); if (!wrap) return;
+  const sel = DB.quizzes.filter((q) => TB.selectedQuizIds.has(q.id));
+  if (!sel.length) {
+    wrap.innerHTML = `<div class="p-8 text-center text-sm text-slate-400 border border-dashed border-slate-300 rounded-xl">Hãy chọn ít nhất 1 bài hoặc cụm bài ở mục <b>1. Các bài kiểm tra</b> để cấu hình.</div>`;
+    tbUpdateSummary();
+    return;
+  }
+  const dis = TB.randomMode ? "disabled" : "";
+  const blurCls = TB.randomMode ? "opacity-45 pointer-events-none select-none" : "";
+  wrap.innerHTML = `<div class="overflow-x-auto border border-slate-200 rounded-xl ${blurCls} transition">
+    <table class="w-full text-sm text-left">
+      <thead class="bg-slate-100 text-slate-700 text-xs uppercase">
+        <tr>
+          <th class="px-4 py-3 font-bold">Bài kiểm tra</th>
+          <th class="px-3 py-3 text-center font-bold w-36">4 phương án</th>
+          <th class="px-3 py-3 text-center font-bold w-36">Đúng / Sai</th>
+          <th class="px-3 py-3 text-center font-bold w-36">Điền số</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-100">
+        ${sel.map((q) => {
+          const av = tbCount(q);
+          const cur = TB.counts[q.id] || { mcq: av.mcq, tf: av.tf, short: av.short };
+          const cell = (type) => `<td class="px-3 py-2.5 text-center">
+            <div class="flex items-center justify-center gap-1.5">
+              <input type="number" min="0" max="${av[type]}" value="${cur[type]}" ${dis} data-tb-inp="${q.id}-${type}"
+                oninput="tbSetCount('${q.id}','${type}',this.value,${av[type]})"
+                class="inp !w-16 !py-1 text-center font-semibold">
+              <span class="text-xs text-slate-400">/ ${av[type]}</span>
+            </div>
+          </td>`;
+          return `<tr class="hover:bg-slate-50/70">
+            <td class="px-4 py-2.5 font-medium text-slate-800">${esc(q.title)}</td>
+            ${cell("mcq")}${cell("tf")}${cell("short")}
+          </tr>`;
+        }).join("")}
+      </tbody>
+    </table>
+  </div>`;
+  tbUpdateSummary();
+}
+function shuffleArr(arr) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+function tbStart() {
+  const sel = DB.quizzes.filter((q) => TB.selectedQuizIds.has(q.id));
+  if (!sel.length) return toast("Hãy chọn ít nhất 1 bài kiểm tra!");
+  let chosen = [];
+  if (TB.randomMode) {
+    const total = parseInt(TB.totalCount, 10);
+    if (!total || total <= 0) return toast("Khi chọn Ngẫu nhiên, hãy nhập Tổng số câu hợp lệ!");
+    const pool = sel.flatMap((q) => q.questions.map((x) => ({ ...x, _qid: q.id, _qt: q.title })));
+    if (!pool.length) return toast("Các bài đã chọn chưa có câu hỏi nào!");
+    chosen = shuffleArr(pool).slice(0, Math.min(total, pool.length));
+  } else {
+    sel.forEach((q) => {
+      const c = TB.counts[q.id] || { mcq: 0, tf: 0, short: 0 };
+      ["mcq", "tf", "short"].forEach((type) => {
+        const want = c[type] || 0;
+        if (want > 0) {
+          const pool = q.questions.filter((x) => x.type === type).map((x) => ({ ...x, _qid: q.id, _qt: q.title }));
+          chosen.push(...shuffleArr(pool).slice(0, want));
+        }
+      });
+    });
+    if (!chosen.length) return toast("Bạn chưa chọn câu hỏi nào (số câu đều là 0)!");
+  }
+  const s = sj(TB.subject);
+  const customQuiz = {
+    id: "custom_" + Date.now(),
+    title: `Bài kiểm tra ${s.n} (${chosen.length} câu)`,
+    subject: TB.subject,
+    exam: null,
+    questions: chosen
+  };
+  viewTake(customQuiz.id, customQuiz.title, customQuiz);
+}
+
 // ===================== ĐIỀU HƯỚNG =====================
 function route() {
   const h = location.hash.slice(2).split("/"); scrollTo(0, 0);
-  if (h[0] === "m") viewTake(h[1]); else if (h[0] === "c") { const c = DB.combos.find((x) => x.id === h[1]); c ? viewTake(c.ids.join(","), c.title) : nf(); } else if (h[0] === "s") viewSubject(h[1]); else if (h[0] === "q") viewTake(h[1]); else if (h[0] === "e") viewEdit(h[1], h[2]); else viewHome();
+  if (h[0] === "test") viewTestBuilder(h[1]); else if (h[0] === "m") viewTake(h[1]); else if (h[0] === "c") { const c = DB.combos.find((x) => x.id === h[1]); c ? viewTake(c.ids.join(","), c.title) : nf(); } else if (h[0] === "s") viewSubject(h[1]); else if (h[0] === "q") viewTake(h[1]); else if (h[0] === "e") viewEdit(h[1], h[2]); else viewHome();
 }
 window.addEventListener("hashchange", route);
 (async () => {
