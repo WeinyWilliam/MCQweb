@@ -224,8 +224,52 @@ function delFolder(fid) {
 
 // ===================== LÀM BÀI (giữ nguyên giao diện MCQ) =====================
 let T;
+let testTimer = null;
+function stopTestTimer() { if (testTimer) { clearInterval(testTimer); testTimer = null; } }
+function fmtTime(sec) {
+  const m = Math.floor(sec / 60), s = sec % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+function startTestTimer() {
+  stopTestTimer();
+  if (!T || !T.isTest || T.submitted || !T.timeLeft) return;
+  const el = $("#test-timer");
+  if (el) el.textContent = fmtTime(T.timeLeft);
+  testTimer = setInterval(() => {
+    if (!T || !T.isTest || T.submitted) return stopTestTimer();
+    T.timeLeft--;
+    const tEl = $("#test-timer");
+    if (tEl) {
+      tEl.textContent = fmtTime(Math.max(0, T.timeLeft));
+      if (T.timeLeft <= 60) tEl.classList.add("text-amber-300", "animate-pulse");
+    }
+    if (T.timeLeft <= 0) {
+      stopTestTimer();
+      toast("⏰ Hết giờ! Hệ thống tự động nộp bài.");
+      submitTest(true);
+    }
+  }, 1000);
+}
+function submitTest(auto) {
+  if (!T || !T.isTest || T.submitted) return;
+  const doSub = () => {
+    stopTestTimer();
+    T.submitted = true;
+    const btnSub = $("#btn-submit-test");
+    if (btnSub) btnSub.classList.add("hidden");
+    const timerBox = $("#test-timer-box");
+    if (timerBox) timerBox.innerHTML = `<span class="text-xs font-bold text-emerald-200">✓ Đã nộp bài</span>`;
+    renderAll();
+    scrollTo({ top: 0, behavior: "smooth" });
+    toast("Đã nộp bài! Đáp án và lời giải đã được mở.");
+  };
+  if (auto) doSub();
+  else ask("Nộp bài kiểm tra?", "Sau khi nộp bài, bạn sẽ xem được đáp án đúng và lời giải thích chi tiết.", "Nộp bài", doSub);
+}
 function viewTake(idstr, title, customQuiz) {
+  stopTestTimer();
   let srcs, q, a = {};
+  const isTest = !!(customQuiz && customQuiz.isTest);
   if (customQuiz) {
     srcs = [customQuiz];
     q = customQuiz;
@@ -237,37 +281,56 @@ function viewTake(idstr, title, customQuiz) {
       questions: srcs.flatMap((x) => x.questions.map((y) => ({ ...y, _qid: x.id, _qt: x.title }))) };
     srcs.forEach((x) => { try { Object.assign(a, JSON.parse(localStorage.getItem("qz_prog_" + x.id) || "{}")); } catch (e) {} });
   }
-  T = { q, srcs, type: "all", status: "all", src: "all", search: "", ans: a, nav: true };
+  const timeLimitSec = isTest && customQuiz.timeLimitMinutes ? Math.round(customQuiz.timeLimitMinutes * 60) : null;
+  T = { q, srcs, type: "all", status: "all", src: "all", search: "", ans: a, nav: true, isTest, submitted: false, timeLimitSec, timeLeft: timeLimitSec };
   const s = sj(q.subject);
   app(header(esc(q.title), `<span class="bg-white/20 text-xs font-bold px-2.5 py-1 rounded-full">${s.n}</span> ${q.exam ? "Kiểm tra " + vd(q.exam) : ""}`, "#/s/" + q.subject,
   `<div class="flex flex-wrap items-center gap-3 bg-white/10 px-4 py-2 rounded-xl border border-white/20 mt-3">
   <div class="text-center px-2"><div class="text-xs text-blue-100">Tiến độ</div><div class="font-bold" id="st-p"></div></div><div class="h-8 w-px bg-white/20"></div>
   <div class="text-center px-2"><div class="text-xs text-emerald-200">Làm đúng</div><div class="font-bold text-emerald-300" id="st-c"></div></div><div class="h-8 w-px bg-white/20"></div>
   <div class="text-center px-2"><div class="text-xs text-rose-200">Làm sai</div><div class="font-bold text-rose-300" id="st-w"></div></div>
-  <button onclick="ask('Làm lại toàn bộ bài?','Tất cả lựa chọn và tiến độ của bài này sẽ được đặt lại.','Đồng ý làm lại',resetAll)" class="ml-auto bg-white/20 hover:bg-white/30 text-xs font-semibold px-3 py-2 rounded-lg cursor-pointer">↻ Làm lại tất cả</button></div>
+  ${isTest ? `<div class="h-8 w-px bg-white/20"></div><div id="test-timer-box" class="text-center px-2"><div class="text-xs text-cyan-100">Thời gian</div><div class="font-bold" id="test-timer">${timeLimitSec ? fmtTime(timeLimitSec) : "∞"}</div></div>` : ""}
+  <div class="ml-auto flex items-center gap-2">
+    ${isTest ? `<button id="btn-submit-test" onclick="submitTest(false)" class="bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold px-3.5 py-2 rounded-lg cursor-pointer shadow">✓ Nộp bài</button>` : ""}
+    <button onclick="ask('Làm lại toàn bộ bài?','Tất cả lựa chọn và tiến độ của bài này sẽ được đặt lại.','Đồng ý làm lại',resetAll)" class="bg-white/20 hover:bg-white/30 text-xs font-semibold px-3 py-2 rounded-lg cursor-pointer">↻ Làm lại tất cả</button>
+  </div></div>
   <div class="w-full bg-blue-950/40 h-2 rounded-full mt-3 overflow-hidden"><div id="pbar" class="bg-emerald-400 h-full transition-all" style="width:0%"></div></div>`) +
   `<main class="max-w-6xl w-full mx-auto px-4 py-6 flex-1"><div class="flex flex-col lg:flex-row gap-6 items-start">
   <div class="flex-1 min-w-0 w-full space-y-6">
-    <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4">
-      <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-center"><div id="chips" class="md:col-span-9 flex flex-wrap items-center gap-1.5"></div>
-      <input id="srch" oninput="T.search=this.value.trim().toLowerCase();renderAll()" placeholder="Tìm từ khóa..." class="md:col-span-3 inp"></div>
-    </div>
     <div id="qlist" class="space-y-6"></div>
-    <div id="empty" class="hidden bg-white rounded-2xl border p-12 text-center text-slate-500">Không tìm thấy câu hỏi phù hợp. <button class="text-indigo-600 underline cursor-pointer" onclick="T.type=T.status='all';T.search='';$('#srch').value='';renderAll()">Xóa bộ lọc</button></div>
+    <div id="empty" class="hidden bg-white rounded-2xl border p-12 text-center text-slate-500">Không tìm thấy câu hỏi phù hợp. <button class="text-indigo-600 underline cursor-pointer" onclick="T.type=T.status=T.src='all';T.search='';$('#srch').value='';renderAll()">Xóa bộ lọc</button></div>
   </div>
-  <aside class="w-full lg:w-64 shrink-0 lg:sticky lg:top-[180px]">
-    <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4">
-      <div class="flex items-center justify-between gap-2 mb-2"><span class="text-xs font-semibold text-slate-500">Danh sách câu hỏi (<span id="fc"></span> câu)</span>
+  <aside class="w-full lg:w-72 shrink-0 lg:sticky lg:top-[180px] space-y-4">
+    <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 space-y-3">
+      <div class="flex items-center justify-between gap-2"><span class="text-xs font-semibold text-slate-500">Danh sách câu hỏi (<span id="fc"></span> câu)</span>
       <button onclick="T.nav=!T.nav;$('#nav').classList.toggle('hidden');this.textContent=T.nav?'Thu gọn':'Mở rộng'" class="text-xs text-indigo-600 hover:underline cursor-pointer shrink-0">Thu gọn</button></div>
-      <div class="text-[11px] text-slate-400 mb-2">Bấm số để nhảy tới câu:</div>
-      <div id="nav" class="flex flex-wrap gap-1.5 max-h-[60vh] overflow-y-auto p-1"></div>
+      <div class="text-[11px] text-slate-400">Bấm số để nhảy tới câu:</div>
+      <div id="nav" class="flex flex-wrap gap-1.5 max-h-[38vh] overflow-y-auto p-1"></div>
+      <div class="pt-3 border-t border-slate-100 space-y-2.5">
+        <input id="srch" oninput="T.search=this.value.trim().toLowerCase();renderAll()" placeholder="Tìm từ khóa..." class="inp !py-1.5 text-xs">
+        <div id="chips" class="flex flex-col gap-2"></div>
+      </div>
     </div>
   </aside>
 </div></main>
   <button onclick="scrollTo({top:0,behavior:'smooth'})" class="fixed bottom-6 right-6 bg-indigo-600 hover:bg-indigo-700 text-white w-11 h-11 rounded-full shadow-lg cursor-pointer z-20">↑</button>`);
   renderAll();
+  if (isTest && timeLimitSec) startTestTimer();
 }
-function resetAll() { T.ans = {}; saveT(); renderAll(); }
+function resetAll() {
+  T.ans = {};
+  if (T.isTest) {
+    T.submitted = false;
+    T.timeLeft = T.timeLimitSec;
+    const btnSub = $("#btn-submit-test");
+    if (btnSub) btnSub.classList.remove("hidden");
+    const timerBox = $("#test-timer-box");
+    if (timerBox) timerBox.innerHTML = `<div class="text-xs text-cyan-100">Thời gian</div><div class="font-bold" id="test-timer">${T.timeLimitSec ? fmtTime(T.timeLimitSec) : "∞"}</div>`;
+    if (T.timeLimitSec) startTestTimer();
+  }
+  saveT();
+  renderAll();
+}
 function saveT() { T.srcs.forEach((x) => { const ids = new Set(x.questions.map((y) => y.id)), o = {}; for (const k in T.ans) if (ids.has(k)) o[k] = T.ans[k]; try { localStorage.setItem("qz_prog_" + x.id, JSON.stringify(o)); } catch (e) {} }); }
 const norm = (a) => String(a).replace(/\s+/g, "").replace(",", ".");
 function result(q) {
@@ -281,9 +344,18 @@ function result(q) {
 }
 function stats() {
   let p = 0, c = 0, w = 0;
-  T.q.questions.forEach((q) => { const r = result(q); if (r === "correct") { p++; c++; } else if (r === "wrong") { p++; w++; } else if (r === "partial") p++; });
+  const hideAns = T.isTest && !T.submitted;
+  T.q.questions.forEach((q) => {
+    const r = result(q);
+    if (r === "correct") { p++; c++; }
+    else if (r === "wrong") { p++; w++; }
+    else if (r === "partial") p++;
+  });
   const n = T.q.questions.length;
-  $("#st-p").textContent = `${p} / ${n}`; $("#st-c").textContent = c; $("#st-w").textContent = w; $("#pbar").style.width = (n ? Math.round((p / n) * 100) : 0) + "%";
+  $("#st-p").textContent = `${p} / ${n}`;
+  $("#st-c").textContent = hideAns ? "—" : c;
+  $("#st-w").textContent = hideAns ? "—" : w;
+  $("#pbar").style.width = (n ? Math.round((p / n) * 100) : 0) + "%";
 }
 function filtered() {
   return T.q.questions.map((q, i) => ({ q, i })).filter(({ q }) => {
@@ -300,8 +372,12 @@ function filtered() {
   });
 }
 function chips() {
-  const g = (lab, key, arr, on) => `<span class="text-xs font-semibold text-slate-500 uppercase mr-1">${lab}</span>` + arr.map(([v, t]) => `<button onclick="T.${key}='${v}';renderAll()" class="px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${T[key] === v ? on : "bg-slate-100 text-slate-600 hover:bg-slate-200"}">${t}</button>`).join("");
-  $("#chips").innerHTML = g("Dạng:", "type", [["all", "Tất cả"], ["mcq", "4 Phương án"], ["tf", "Đúng / Sai"], ["short", "Trả lời ngắn"]], "bg-blue-100 text-blue-700") + `<span class="w-3"></span>` + g("Lọc:", "status", [["all", "Tất cả"], ["unanswered", "Chưa làm"], ["wrong", "Làm sai"]], "bg-emerald-100 text-emerald-700") + (T.srcs.length > 1 ? `<div class="w-full"></div>` + g("Bài:", "src", [["all", "Tất cả"], ...T.srcs.map((x) => [x.id, esc(x.title)])], "bg-violet-100 text-violet-700") : "");
+  const g = (lab, key, arr, on) => `<div class="space-y-1"><div class="text-[11px] font-semibold text-slate-500 uppercase">${lab}</div><div class="flex flex-wrap gap-1">` + arr.map(([v, t]) => `<button onclick="T.${key}='${v}';renderAll()" class="px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer ${T[key] === v ? on : "bg-slate-100 text-slate-600 hover:bg-slate-200"}">${t}</button>`).join("") + `</div></div>`;
+  const srcList = T.srcs.length > 1 ? T.srcs.map((x) => [x.id, esc(x.title)]) : [...new Map(T.q.questions.filter((q) => q._qid && q._qt).map((q) => [q._qid, esc(q._qt)])).entries()];
+  const statusArr = (T.isTest && !T.submitted) ? [["all", "Tất cả"], ["unanswered", "Chưa làm"]] : [["all", "Tất cả"], ["unanswered", "Chưa làm"], ["wrong", "Làm sai"]];
+  $("#chips").innerHTML = g("Dạng câu hỏi", "type", [["all", "Tất cả"], ["mcq", "4 Phương án"], ["tf", "Đúng / Sai"], ["short", "Trả lời ngắn"]], "bg-blue-100 text-blue-700") +
+    g("Lọc trạng thái", "status", statusArr, "bg-emerald-100 text-emerald-700") +
+    (srcList.length > 1 ? g("Bài", "src", [["all", "Tất cả"], ...srcList], "bg-violet-100 text-violet-700") : "");
 }
 function selMCQ(id, k) { const q = T.q.questions.find((x) => x.id === id); T.ans[id] = { selected: k, isCorrect: k === q.answer }; afterAns(id); }
 function selTF(id, key, v) { (T.ans[id] = T.ans[id] || {})[key] = v; afterAns(id); }
@@ -315,14 +391,18 @@ function afterAns(id) { saveT(); stats(); const q = T.q.questions.find((x) => x.
 function jump(id) { const el = $("#card-" + id); if (!el) return; scrollTo({ top: el.getBoundingClientRect().top + scrollY - 130, behavior: "smooth" }); el.classList.add("ring-2", "ring-indigo-500"); setTimeout(() => el.classList.remove("ring-2", "ring-indigo-500"), 1200); }
 function nav() {
   const f = filtered(); $("#fc").textContent = f.length;
+  const hideAns = T.isTest && !T.submitted;
   $("#nav").innerHTML = f.map(({ q, i }) => { const r = result(q);
-    const c = r === "correct" ? "bg-emerald-500 text-white border-emerald-600 font-bold" : r === "wrong" ? "bg-rose-500 text-white border-rose-600 font-bold" : r === "partial" ? "bg-amber-400 text-slate-900 border-amber-500 font-bold" : "bg-slate-100 text-slate-600 hover:bg-slate-200 border-slate-200";
+    const c = hideAns
+      ? (r !== "unanswered" ? "bg-indigo-500 text-white border-indigo-600 font-bold" : "bg-slate-100 text-slate-600 hover:bg-slate-200 border-slate-200")
+      : (r === "correct" ? "bg-emerald-500 text-white border-emerald-600 font-bold" : r === "wrong" ? "bg-rose-500 text-white border-rose-600 font-bold" : r === "partial" ? "bg-amber-400 text-slate-900 border-amber-500 font-bold" : "bg-slate-100 text-slate-600 hover:bg-slate-200 border-slate-200");
     return `<button onclick="jump('${q.id}')" class="px-2 py-1 text-[11px] rounded-md border cursor-pointer ${c}">${i + 1}</button>`; }).join("");
 }
 function cardHTML(q, i) {
   const a = T.ans[q.id], r = result(q);
-  const badge = r === "correct" ? `<span class="bg-emerald-100 text-emerald-800 text-xs font-bold px-2.5 py-1 rounded-full">✓ Chính xác!</span>` : r === "wrong" ? `<span class="bg-rose-100 text-rose-800 text-xs font-bold px-2.5 py-1 rounded-full">✕ Chưa chính xác!</span>` : "";
-  let h = `<div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100"><div class="flex flex-wrap items-center gap-2"><span class="bg-indigo-100 text-indigo-800 text-xs font-bold px-2.5 py-1 rounded-lg">Câu ${i + 1}</span><span class="text-xs font-medium text-slate-500">${esc(q.section || TYPES[q.type])}</span>${q._qt && T.srcs.length > 1 ? `<span class="text-xs font-semibold text-violet-600">• ${esc(q._qt)}</span>` : ""}</div>
+  const hideAns = T.isTest && !T.submitted;
+  const badge = hideAns ? (a ? `<span class="bg-indigo-100 text-indigo-800 text-xs font-bold px-2.5 py-1 rounded-full">Đã chọn</span>` : "") : (r === "correct" ? `<span class="bg-emerald-100 text-emerald-800 text-xs font-bold px-2.5 py-1 rounded-full">✓ Chính xác!</span>` : r === "wrong" ? `<span class="bg-rose-100 text-rose-800 text-xs font-bold px-2.5 py-1 rounded-full">✕ Chưa chính xác!</span>` : "");
+  let h = `<div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100"><div class="flex flex-wrap items-center gap-2"><span class="bg-indigo-100 text-indigo-800 text-xs font-bold px-2.5 py-1 rounded-lg">Câu ${i + 1}</span><span class="text-xs font-medium text-slate-500">${esc(q.section || TYPES[q.type])}</span>${q._qt && (T.srcs.length > 1 || T.isTest) ? `<span class="text-xs font-semibold text-violet-600">• ${esc(q._qt)}</span>` : ""}</div>
   <div class="flex items-center gap-2">${badge}${a ? `<button onclick="retry('${q.id}')" class="text-xs font-semibold text-slate-500 hover:text-indigo-600 bg-slate-100 hover:bg-indigo-50 px-2.5 py-1 rounded-lg cursor-pointer">↻ Làm lại câu này</button>` : ""}</div></div>
   <div class="mt-3.5 text-slate-800 text-[15px] leading-relaxed">${fmt(q.question)}</div>${q.image ? `<img src="${q.image}" class="mt-3 max-h-80 rounded-xl border border-slate-200">` : ""}`;
   const exBox = (t, cls = "bg-blue-50/80 border-blue-200", tc = "text-blue-900") => `<div class="mt-4 p-4 rounded-xl ${cls} border text-sm fade-in"><div class="font-bold ${tc} mb-1.5">${t}</div>${q.explanation ? `<div class="leading-relaxed text-slate-700">${fmt(q.explanation)}</div>` : `<div class="text-slate-400 italic">Chưa có lời giải thích.</div>`}</div>`;
@@ -330,21 +410,38 @@ function cardHTML(q, i) {
     const done = a && typeof a.selected === "number";
     h += `<div class="mt-4 grid grid-cols-1 md:grid-cols-2 gap-2.5">${q.options.map((o, k) => {
       let c = "border-slate-200 bg-white hover:bg-slate-50 hover:border-indigo-300 text-slate-700", ic = "";
-      if (done) { if (k === q.answer) { c = "border-emerald-500 bg-emerald-50 text-emerald-950 font-semibold ring-1 ring-emerald-500"; ic = `<span class="ml-auto text-emerald-600 font-bold">✓</span>`; } else if (k === a.selected) { c = "border-rose-500 bg-rose-50 text-rose-950 font-semibold ring-1 ring-rose-500"; ic = `<span class="ml-auto text-rose-600 font-bold">✕</span>`; } else c = "border-slate-200 bg-slate-50/60 text-slate-400"; }
-      return `<button onclick="selMCQ('${q.id}',${k})" class="w-full text-left p-3.5 rounded-xl border transition flex items-center gap-2.5 cursor-pointer ${c}"><span class="text-sm leading-snug"><b>${"ABCD"[k]}.</b> ${fmt(o)}</span>${ic}</button>`; }).join("")}</div>`;
-    if (done) h += exBox(`ⓘ Giải thích chi tiết (Đáp án đúng: ${"ABCD"[q.answer] || "?"})`);
+      if (hideAns) {
+        if (done && k === a.selected) c = "border-indigo-500 bg-indigo-50 text-indigo-950 font-semibold ring-1 ring-indigo-500";
+      } else if (done || T.submitted) {
+        if (k === q.answer) { c = "border-emerald-500 bg-emerald-50 text-emerald-950 font-semibold ring-1 ring-emerald-500"; ic = `<span class="ml-auto text-emerald-600 font-bold">✓</span>`; }
+        else if (done && k === a.selected) { c = "border-rose-500 bg-rose-50 text-rose-950 font-semibold ring-1 ring-rose-500"; ic = `<span class="ml-auto text-rose-600 font-bold">✕</span>`; }
+        else c = "border-slate-200 bg-slate-50/60 text-slate-400";
+      }
+      return `<button ${T.submitted ? "disabled" : ""} onclick="selMCQ('${q.id}',${k})" class="w-full text-left p-3.5 rounded-xl border transition flex items-center gap-2.5 cursor-pointer ${c}"><span class="text-sm leading-snug"><b>${"ABCD"[k]}.</b> ${fmt(o)}</span>${ic}</button>`; }).join("")}</div>`;
+    if (!hideAns && (done || T.submitted)) h += exBox(`ⓘ Giải thích chi tiết (Đáp án đúng: ${"ABCD"[q.answer] || "?"})`);
   } else if (q.type === "tf") {
     h += `<div class="mt-4 space-y-3">${q.statements.map((st) => {
       const u = a ? a[st.key] : undefined, has = typeof u === "boolean", ok = has && u === st.answer;
-      const bt = (v) => { let c = "border-slate-300 bg-white text-slate-700 hover:bg-slate-100"; if (has) { if (u === v) c = st.answer === v ? "bg-emerald-600 border-emerald-600 text-white font-bold" : "bg-rose-600 border-rose-600 text-white font-bold"; else if (st.answer === v) c = "border-emerald-500 bg-emerald-50 text-emerald-700 font-semibold"; } return c; };
-      return `<div class="p-3.5 rounded-xl border transition ${has ? (ok ? "bg-emerald-50/50 border-emerald-300" : "bg-rose-50/50 border-rose-300") : "bg-slate-50/70 border-slate-200"}"><div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      const bt = (v) => {
+        let c = "border-slate-300 bg-white text-slate-700 hover:bg-slate-100";
+        if (hideAns) {
+          if (has && u === v) c = "bg-indigo-600 border-indigo-600 text-white font-bold";
+        } else if (has || T.submitted) {
+          if (has && u === v) c = st.answer === v ? "bg-emerald-600 border-emerald-600 text-white font-bold" : "bg-rose-600 border-rose-600 text-white font-bold";
+          else if (st.answer === v) c = "border-emerald-500 bg-emerald-50 text-emerald-700 font-semibold";
+        }
+        return c;
+      };
+      const wrapCls = hideAns ? (has ? "bg-indigo-50/50 border-indigo-200" : "bg-slate-50/70 border-slate-200") : ((has || T.submitted) ? (ok ? "bg-emerald-50/50 border-emerald-300" : "bg-rose-50/50 border-rose-300") : "bg-slate-50/70 border-slate-200");
+      return `<div class="p-3.5 rounded-xl border transition ${wrapCls}"><div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
       <div class="text-sm text-slate-800 leading-relaxed flex-1"><b class="text-indigo-700 mr-1">${st.key})</b> ${fmt(st.text)}</div>
-      <div class="flex gap-2 shrink-0"><button onclick="selTF('${q.id}','${st.key}',true)" class="px-4 py-1.5 rounded-lg border text-xs cursor-pointer ${bt(true)}">Đúng</button><button onclick="selTF('${q.id}','${st.key}',false)" class="px-4 py-1.5 rounded-lg border text-xs cursor-pointer ${bt(false)}">Sai</button></div></div>
-      ${has ? `<div class="mt-2.5 pt-2.5 border-t ${ok ? "border-emerald-200 text-emerald-900" : "border-rose-200 text-rose-900"} text-xs leading-relaxed fade-in"><b>${ok ? "✓ Chính xác!" : "✕ Chưa chính xác!"}</b> <b>(Đáp án: ${st.answer ? "Đúng" : "Sai"})</b>${st.explanation ? " — " + fmt(st.explanation) : ""}</div>` : ""}</div>`; }).join("")}</div>`;
+      <div class="flex gap-2 shrink-0"><button ${T.submitted ? "disabled" : ""} onclick="selTF('${q.id}','${st.key}',true)" class="px-4 py-1.5 rounded-lg border text-xs cursor-pointer ${bt(true)}">Đúng</button><button ${T.submitted ? "disabled" : ""} onclick="selTF('${q.id}','${st.key}',false)" class="px-4 py-1.5 rounded-lg border text-xs cursor-pointer ${bt(false)}">Sai</button></div></div>
+      ${(!hideAns && (has || T.submitted)) ? `<div class="mt-2.5 pt-2.5 border-t ${ok ? "border-emerald-200 text-emerald-900" : "border-rose-200 text-rose-900"} text-xs leading-relaxed fade-in"><b>${ok ? "✓ Chính xác!" : (has ? "✕ Chưa chính xác!" : "Chưa chọn")}</b> <b>(Đáp án: ${st.answer ? "Đúng" : "Sai"})</b>${st.explanation ? " — " + fmt(st.explanation) : ""}</div>` : ""}</div>`; }).join("")}</div>`;
   } else {
     const done = a && typeof a.selected === "string";
-    h += `<div class="mt-4 flex flex-wrap items-center gap-2.5"><input id="in-${q.id}" value="${esc(done ? a.selected : "")}" onkeydown="if(event.key==='Enter')chkShort('${q.id}')" placeholder="Nhập đáp số (VD: 38,4 hoặc 492)..." class="w-full sm:w-64 px-4 py-2.5 text-sm border ${done ? (a.isCorrect ? "border-emerald-500 bg-emerald-50" : "border-rose-500 bg-rose-50") : "border-slate-300 bg-white"} rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 font-semibold"><button onclick="chkShort('${q.id}')" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold rounded-xl cursor-pointer">Kiểm tra</button></div>`;
-    if (done) h += exBox(`${a.isCorrect ? "✓ Chúc mừng! Bạn đã tính chính xác." : "✕ Chưa chính xác!"} Đáp số chuẩn: <span class="text-rose-600 font-extrabold text-base ml-1">${esc(q.answer[0])}</span>`, a.isCorrect ? "bg-emerald-50/80 border-emerald-200" : "bg-blue-50/80 border-blue-200", a.isCorrect ? "text-emerald-900" : "text-blue-900");
+    const inpCls = hideAns ? (done ? "border-indigo-500 bg-indigo-50" : "border-slate-300 bg-white") : (done ? (a.isCorrect ? "border-emerald-500 bg-emerald-50" : "border-rose-500 bg-rose-50") : "border-slate-300 bg-white");
+    h += `<div class="mt-4 flex flex-wrap items-center gap-2.5"><input id="in-${q.id}" ${T.submitted ? "disabled" : ""} value="${esc(done ? a.selected : "")}" oninput="if(T.isTest&&!T.submitted){const v=this.value.trim();if(v){T.ans['${q.id}']={selected:v,isCorrect:[...T.q.questions[${i}].answer,...(T.q.questions[${i}].altAnswers||[])].map(norm).includes(norm(v))};saveT();stats();nav();}else{delete T.ans['${q.id}'];saveT();stats();nav();}}" onkeydown="if(event.key==='Enter')chkShort('${q.id}')" placeholder="Nhập đáp số (VD: 38,4 hoặc 492)..." class="w-full sm:w-64 px-4 py-2.5 text-sm border ${inpCls} rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 font-semibold">${hideAns ? "" : `<button ${T.submitted ? "disabled" : ""} onclick="chkShort('${q.id}')" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold rounded-xl cursor-pointer">Kiểm tra</button>`}</div>`;
+    if (!hideAns && (done || T.submitted)) h += exBox(`${(done && a.isCorrect) ? "✓ Chúc mừng! Bạn đã tính chính xác." : (done ? "✕ Chưa chính xác!" : "Chưa trả lời.")} Đáp số chuẩn: <span class="text-rose-600 font-extrabold text-base ml-1">${esc(q.answer[0])}</span>`, (done && a.isCorrect) ? "bg-emerald-50/80 border-emerald-200" : "bg-blue-50/80 border-blue-200", (done && a.isCorrect) ? "text-emerald-900" : "text-blue-900");
   }
   return h;
 }
@@ -578,7 +675,8 @@ function viewTestBuilder(sid) {
     selectedQuizIds: new Set(),
     counts: {}, // quizId -> { mcq, tf, short }
     randomMode: false,
-    totalCount: ""
+    totalCount: "",
+    timeLimit: ""
   };
   app(header(`📝 Tạo bài kiểm tra`, `${esc(s.e)} ${esc(s.n)}`, "#/s/" + sid) + `<main class="max-w-5xl w-full mx-auto px-4 py-6 flex-1 space-y-6">
     <section class="card p-5 space-y-4">
@@ -627,6 +725,10 @@ function viewTestBuilder(sid) {
           <p class="text-xs text-slate-500 mt-0.5">Điều chỉnh số câu cho từng dạng ở mỗi bài, hoặc bấm <b>Ngẫu nhiên</b> và nhập tổng số câu.</p>
         </div>
         <div class="flex flex-wrap items-center gap-3 bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl">
+          <div class="flex items-center gap-2">
+            <label class="text-xs font-semibold text-slate-700 whitespace-nowrap" for="tb-time">Thời gian (phút):</label>
+            <input id="tb-time" type="number" min="1" placeholder="Không giới hạn" class="inp !w-32 !py-1.5 text-center font-semibold" oninput="TB.timeLimit=this.value">
+          </div>
           <div class="flex items-center gap-2">
             <label class="text-xs font-semibold text-slate-700 whitespace-nowrap" for="tb-total">Tổng số câu:</label>
             <input id="tb-total" type="number" min="1" placeholder="Tự động" class="inp !w-24 !py-1.5 text-center font-bold" oninput="TB.totalCount=this.value">
@@ -806,11 +908,14 @@ function tbStart() {
     if (!chosen.length) return toast("Bạn chưa chọn câu hỏi nào (số câu đều là 0)!");
   }
   const s = sj(TB.subject);
+  const tl = parseInt(TB.timeLimit, 10);
   const customQuiz = {
     id: "custom_" + Date.now(),
     title: `Bài kiểm tra ${s.n} (${chosen.length} câu)`,
     subject: TB.subject,
     exam: null,
+    isTest: true,
+    timeLimitMinutes: (!isNaN(tl) && tl > 0) ? tl : null,
     questions: chosen
   };
   viewTake(customQuiz.id, customQuiz.title, customQuiz);
@@ -818,6 +923,7 @@ function tbStart() {
 
 // ===================== ĐIỀU HƯỚNG =====================
 function route() {
+  stopTestTimer();
   const h = location.hash.slice(2).split("/"); scrollTo(0, 0);
   if (h[0] === "test") viewTestBuilder(h[1]); else if (h[0] === "m") viewTake(h[1]); else if (h[0] === "c") { const c = DB.combos.find((x) => x.id === h[1]); c ? viewTake(c.ids.join(","), c.title) : nf(); } else if (h[0] === "s") viewSubject(h[1]); else if (h[0] === "q") viewTake(h[1]); else if (h[0] === "e") viewEdit(h[1], h[2]); else viewHome();
 }
